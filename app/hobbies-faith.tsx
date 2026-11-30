@@ -66,7 +66,8 @@ export default function HobbiesFaithScreen() {
     const colors = useColors();
     const { currentLanguage } = useLanguage();
     const toast = useToast();
-    const { requireVerified } = useEmailVerificationGuard();
+    const { requireVerified, emailVerified } = useEmailVerificationGuard();
+    const verificationAfterDismiss = useRef(false);
     const authUser = useAuthStore((state) => state.user);
     const refreshUser = useAuthStore((state) => state.refreshUser);
     const setUser = useAuthStore((state) => state.setUser);
@@ -74,7 +75,7 @@ export default function HobbiesFaithScreen() {
     const targetSection = firstSearchParam(params.section) === 'faith' ? 'faith' : 'hobbies';
     const returnHref = sanitizeAuthReturnPath(
         firstSearchParam(params.returnTo),
-        '/edit-profile',
+        '/profile',
     );
     const profile = authUser?.profile;
     const cachedMasterdata = queryClient.getQueryData<Record<string, any[]>>(
@@ -237,6 +238,11 @@ export default function HobbiesFaithScreen() {
     };
 
     const saveAndReturn = async () => {
+        if (unsavedNavigation.confirmationVisible && !emailVerified) {
+            verificationAfterDismiss.current = true;
+            unsavedNavigation.stay();
+            return;
+        }
         const saved = await save();
         if (!saved) return;
         setReturningAfterSave(true);
@@ -397,6 +403,11 @@ export default function HobbiesFaithScreen() {
             </SafeAreaView>
             <ConfirmSheet
                 visible={unsavedNavigation.confirmationVisible}
+                onDismiss={() => {
+                    if (!verificationAfterDismiss.current) return;
+                    verificationAfterDismiss.current = false;
+                    requireVerified('save');
+                }}
                 onClose={() => {
                     if (!saving && !returningAfterSave && !discarding) unsavedNavigation.stay();
                 }}

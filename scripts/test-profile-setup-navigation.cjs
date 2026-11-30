@@ -25,8 +25,12 @@ function deferred() {
 }
 const completeProfile = {
     profileName: 'Aisha', gender: 'female', mother_tongue: 'english', marital_status: 'single',
-    height: 170, education: 'degree', sect: 'sunni', smoking: 'never',
-    current_location: { city: 'Berlin' }, profile_manager: 'self', newProfile: false,
+    height: { value_id: 'h' }, complexion: { value_id: 'c' }, ethnic_group: [{ value_id: 'eg' }],
+    education: { value_id: 'e' }, occupation: { value_id: 'o' }, sect: { value_id: 's' }, maslak: { value_id: 'm' }, smoking: 'never',
+    born_muslim: 'muslim_by_birth', languages_spoken: ['english'], i_usually_dress: 'hijab',
+    have_children: 'no_children', wants_children: 'wants_children', marriage_plan: 'as_soon_possible', relocation_plans: 'not_sure_yet',
+    is_practising: 'moderate', prayers: 'most_prayers', alcohol: 'never_drinks',
+    current_location: { city: 'Berlin', country: 'DE', place_id: 'p', geo: { coordinates: [13, 52] } }, profile_manager: 'self', newProfile: false,
 };
 
 function setup({ profile = null, segment = 'step1', isRTL = false, ...overrides } = {}) {
@@ -85,7 +89,7 @@ function setup({ profile = null, segment = 'step1', isRTL = false, ...overrides 
     authStore.getState = () => auth;
     function Stack() {}
     Stack.Screen = 'StackScreen';
-    const router = { replace(href) { events.push(['replace', href, state.user?.profile]); } };
+    const router = { canGoBack: () => true, back() { events.push(['back']); }, replace(href) { events.push(['replace', href, state.user?.profile]); } };
     const translate = (key, options) => options?.defaultValue || key;
     const requireMock = name => {
         if (name === 'react') return mockReact;
@@ -105,7 +109,7 @@ function setup({ profile = null, segment = 'step1', isRTL = false, ...overrides 
         if (name === '@/constants/uiTokens') return { ProfileSetupTokens: { scrollContent: {} }, space: () => 4 };
         if (name === '@/constants/profileOptions') return { COUNTRY_OPTIONS: ['germany'], NATIONALITY_OPTIONS: ['german'] };
         if (name === '@/lib/profileOptionLabels') return { formatProfileOptionLabel: value => value };
-        if (name === '@/lib/profileDisplay') return { t: (_key, fallback) => fallback, apiMessage: key => key };
+        if (name === '@/lib/profileDisplay') return { t: (_key, fallback) => fallback, apiMessage: key => key, translateNationality: value => value };
         if (name === '@/store/authStore') return { useAuthStore: authStore };
         if (name === '@/store/profileSetupStore') return { useProfileSetupStore: setupStore };
         if (name === '@/lib/profileService') return { profileService: { createProfile: async payload => { state.creates.push(payload); return state.create(payload); } } };
@@ -152,59 +156,25 @@ for (const isRTL of [false, true]) {
                 assert.ok(button);
                 assert.ok(nodes.some(node => node.type === (isRTL ? 'CaretRight' : 'CaretLeft')));
                 button.props.onPress();
-                assert.equal(f.navigation()[0][1], `/(profile-setup)/step${step - 1}`);
+                assert.ok(f.events.some(event => Array.isArray(event) && event[0] === 'back'));
             }
         });
     }
 }
 
-for (const [profile, expected] of [
-    [{}, '/(profile-setup)/step2'],
-    [{ profileName: 'Aisha' }, '/(profile-setup)/step2'],
-    [{ ...completeProfile, education: '' }, '/(profile-setup)/step5'],
-    [{ ...completeProfile, newProfile: true }, '/(profile-setup)/step10'],
-    [completeProfile, '/search'],
-]) {
-    test(`layout redirects existing-profile step1 to ${expected}`, () => {
-        const f = setup({ profile });
-        const tree = f.layout();
-        assert.equal(tree.type, 'Redirect');
-        assert.equal(tree.props.href, expected);
-    });
-}
+// Session bootstrap now fetches the server before mounting screens; its asynchronous
+// redirect, retry, gesture and account-boundary cases live in this dedicated harness.
+test('server-backed onboarding session and navigation boundaries', () => {
+    require('node:child_process').execFileSync(process.execPath, [path.join(__dirname, 'test-profile-setup-session.cjs')], { stdio: 'pipe' });
+});
 
-test('layout leaves first-time step1 accessible and disables only step2 back gesture', () => {
+test('resumed Step 5 hides Back at the boundary and blocks it during save', () => {
     const f = setup();
-    const nodes = descendants(f.layout());
-    assert.equal(nodes.some(node => node.type === 'Redirect'), false);
-    assert.equal(nodes.find(node => node.type === 'StackScreen' && node.props.name === 'step2').props.options.gestureEnabled, false);
-    assert.equal(nodes.find(node => node.type === 'StackScreen' && node.props.name === 'step3').props.options?.gestureEnabled, undefined);
-});
-
-test('layout does not redirect an existing profile already on a later step', () => {
-    const f = setup({ profile: { profileName: 'Aisha' }, segment: 'step2' });
-    assert.equal(descendants(f.layout()).some(node => node.type === 'Redirect'), false);
-});
-
-for (const segment of ['step1', 'step2']) {
-    test(`layout seeds auth profile and gender into setup state on ${segment}`, () => {
-        const profile = { ...completeProfile, education: '', gender: 'female', _id: 'existing-profile' };
-        const f = setup({ profile, segment });
-        assert.equal(f.setupStore.getState().gender, '');
-        f.layout();
-        assert.equal(f.setupStore.getState().gender, 'female');
-        assert.equal(f.setupStore.getState().profileData._id, 'existing-profile');
-        assert.equal(f.setupStore.getState().profileData.profileName, profile.profileName);
-        assert.equal(f.state.creates.length, 0);
-    });
-}
-
-test('layout clears stale setup gender when the resumed profile has no gender', () => {
-    const f = setup({ profile: { profileName: 'Existing' } });
-    f.setupStore.getState().setGender('male');
-    f.layout();
-    assert.equal(f.setupStore.getState().gender, '');
-    assert.equal(f.setupStore.getState().profileData.profileName, 'Existing');
+    f.setupStore.getState().beginSession('owner', { ...completeProfile, education: null });
+    assert.equal(descendants(f.progress(5)).some(node => node.type === 'Pressable'), false);
+    f.setupStore.getState().setSaving(true);
+    const button = descendants(f.progress(6)).find(node => node.type === 'Pressable');
+    assert.equal(button.props.disabled, true);
 });
 
 test('Continue with a cached profile resumes without validation or creation', () => {

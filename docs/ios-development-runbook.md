@@ -9,10 +9,10 @@ build, not Expo Go.
 Register the iPhone once using `npx eas-cli@latest device:create`, then choose
 **one** build profile:
 
-| Goal | Build command | Needs Metro? | After a JavaScript change |
-| --- | --- | --- | --- |
-| Test the app's standalone behavior or share it with registered testers | `npx eas-cli@latest build --profile preview --platform ios` | No | Build a new preview IPA |
-| Develop with Fast Refresh on your iPhone | `npx eas-cli@latest build --profile development --platform ios` | Yes | Reload the app from Metro |
+| Goal                                                                   | Build command                                                   | Needs Metro? | After a JavaScript change |
+| ---------------------------------------------------------------------- | --------------------------------------------------------------- | ------------ | ------------------------- |
+| Test the app's standalone behavior or share it with registered testers | `npx eas-cli@latest build --profile preview --platform ios`     | No           | Build a new preview IPA   |
+| Develop with Fast Refresh on your iPhone                               | `npx eas-cli@latest build --profile development --platform ios` | Yes          | Reload the app from Metro |
 
 For a realistic keyboard-animation check, use **preview**. The commands below
 describe both workflows separately; they are alternatives, not steps to run
@@ -62,8 +62,14 @@ device later requires another build or re-signing the existing build.
 The existing `preview` profile in `eas.json` has `distribution: internal`.
 Build its installable `.ipa` with:
 
-```powershell
+```bash
 npx eas-cli@latest build --profile preview --platform ios
+```
+
+## production
+
+```bash
+npx eas-cli@latest build --profile production --platform ios
 ```
 
 On the first build, follow the prompts to sign in to Apple, select registered
@@ -129,3 +135,7 @@ expect two separate app icons or independent app data.
 - [Expo internal distribution](https://docs.expo.dev/build/internal-distribution/)
 - [Expo iOS device registration and development builds](https://docs.expo.dev/tutorial/eas/ios-development-build-for-devices/)
 - [Expo sharing development builds](https://docs.expo.dev/develop/development-builds/share-with-your-team/)
+
+## Submit to testflight
+
+npx eas-cli submit --platform ios --profile production

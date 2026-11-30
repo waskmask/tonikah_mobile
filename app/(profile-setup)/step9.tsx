@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
-import { View, Pressable, StyleSheet } from 'react-native';
-import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
+import { View, Pressable, ScrollView, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { useTranslation } from 'react-i18next';
@@ -8,13 +7,13 @@ import { Text } from '@/components/ui/Text';
 import { GradientButton } from '@/components/ui/GradientButton';
 import { ProgressBar } from '@/components/ui/ProgressBar';
 import { ProfileSetupHeader } from '@/components/ui/ProfileSetupHeader';
-import { useTheme } from '@/hooks/useTheme';
 import { useColors } from '@/hooks/useColors';
 import { useHaptics } from '@/hooks/useHaptics';
 import { useLanguage } from '@/hooks/useLanguage';
 import { scale } from '@/hooks/useResponsive';
 import { ProfileSetupTokens } from '@/constants/uiTokens';
 import { profileService } from '@/lib/profileService';
+import { useProfileSetupField } from '@/hooks/useProfileSetupField';
 import { useProfileSetupStore } from '@/store/profileSetupStore';
 import { useAuthStore } from '@/store/authStore';
 import { toast } from '@/hooks/useToast';
@@ -37,13 +36,12 @@ function isProfileManagerOption(value: string): value is ProfileManagerOption {
 
 export default function Step9() {
     const { t } = useTranslation('common');
-    const { isDark } = useTheme();
     const palette = useColors();
     const { isRTL } = useLanguage();
     const { lightImpact } = useHaptics();
-    const { setProfileData } = useProfileSetupStore();
+    const { setProfileData, profileData } = useProfileSetupStore();
 
-    const [profileManager, setProfileManager] = useState('');
+    const [profileManager, setProfileManager] = useProfileSetupField<string>('profile_manager', profileData.profile_manager || '');
     const [loading, setLoading] = useState(false);
 
     const handleSelect = (value: ProfileManagerOption) => {
@@ -53,10 +51,14 @@ export default function Step9() {
 
     const handleSubmit = async () => {
         if (!isProfileManagerOption(profileManager)) return;
+        const session = useProfileSetupStore.getState();
+        if (session.saving) return;
+        session.setSaving(true);
         setLoading(true);
         try {
             const payload = { profile_manager: profileManager };
             const res = await profileService.updateProfile(payload);
+            if (useProfileSetupStore.getState().sessionId !== session.sessionId) return;
             if (res.success) {
                 setProfileData(payload);
                 // Keep the cached /me user in sync so reload resumes correctly
@@ -68,6 +70,7 @@ export default function Step9() {
         } catch {
             toast.show(t('server_error_default', { defaultValue: 'Something went wrong' }), 'error');
         } finally {
+            if (useProfileSetupStore.getState().sessionId === session.sessionId) session.setSaving(false);
             setLoading(false);
         }
     };
@@ -75,65 +78,65 @@ export default function Step9() {
     return (
         <SafeAreaView className="flex-1 bg-brand-bg-primary">
             <ProgressBar currentStep={9} />
-            <KeyboardAwareScrollView
+            <ScrollView
                 style={{ flex: 1 }}
-                contentContainerStyle={ProfileSetupTokens.scrollContent}
+                contentContainerStyle={[ProfileSetupTokens.scrollContent, styles.scrollContent]}
                 keyboardShouldPersistTaps="handled"
                 showsVerticalScrollIndicator={false}
-                bottomOffset={scale(100)}
+                contentInsetAdjustmentBehavior="never"
             >
                     <ProfileSetupHeader
                         step={9}
-                        title={t('profile_m_title', { defaultValue: 'Who Is Creating This Profile?' })}
+                        title={t('profile_m_title', { defaultValue: 'Who is creating this profile?' })}
                         subtitle={t('profile_m_desc', { defaultValue: 'Let us know who is operating this profile — yourself or someone on your behalf.' })}
                     />
 
-                    {PROFILE_MANAGER_OPTIONS.map((value) => {
+                    {PROFILE_MANAGER_OPTIONS.map((value, index) => {
                         const isActive = profileManager === value;
                         return (
                             <Pressable
                                 key={value}
                                 onPress={() => handleSelect(value)}
+                                accessibilityRole="radio"
+                                accessibilityState={{ checked: isActive }}
+                                accessibilityLabel={`${t(value)}. ${t(`pm_${value}_desc`)}`}
                                 style={[
                                     styles.option,
+                                    index === PROFILE_MANAGER_OPTIONS.length - 1 && styles.lastOption,
                                     {
-                                        flexDirection: 'row',
-                                        borderColor: isActive
-                                            ? palette.chrome.primary
-                                            : palette.brand.bg.border,
+                                        direction: isRTL ? 'rtl' : 'ltr',
                                         backgroundColor: isActive
                                             ? palette.chrome.common.primaryTint
-                                            : 'transparent',
+                                            : palette.chrome.common.subtleSurface,
                                     },
                                 ]}
                             >
-                                <View style={{ flex: 1 }}>
-                                    <Text
-                                        variant="body"
-                                        className="font-body-medium"
-                                        style={[
-                                            { fontSize: scale(15), textAlign: 'left' },
-                                            isActive && { color: palette.chrome.primary },
-                                        ]}
-                                    >
-                                        {t(value)}
-                                    </Text>
-                                    <Text
-                                        variant="body-sm"
-                                        style={{
-                                            color: palette.brand.text.muted,
-                                            marginTop: scale(2),
-                                            fontSize: scale(12),
-                                            textAlign: 'left',
-                                        }}
-                                    >
-                                        {t(`pm_${value}_desc`)}
-                                    </Text>
-                                </View>
+                                <Text
+                                    variant="body"
+                                    className="font-body-medium"
+                                    style={{
+                                        fontSize: scale(15),
+                                        textAlign: isRTL ? 'right' : 'left',
+                                        color: isActive ? palette.chrome.primary : palette.brand.text.body,
+                                    }}
+                                >
+                                    {t(value)}
+                                </Text>
+                                <Text
+                                    variant="body-sm"
+                                    style={{
+                                        color: palette.brand.text.muted,
+                                        marginTop: scale(3),
+                                        fontSize: scale(12),
+                                        textAlign: isRTL ? 'right' : 'left',
+                                    }}
+                                >
+                                    {t(`pm_${value}_desc`)}
+                                </Text>
                             </Pressable>
                         );
                     })}
-            </KeyboardAwareScrollView>
+            </ScrollView>
 
             <View style={styles.footer}>
                 <GradientButton
@@ -151,14 +154,14 @@ export default function Step9() {
 }
 
 const styles = StyleSheet.create({
-    footer: { padding: scale(20), paddingBottom: scale(10) },
+    // Footer is outside the scroll view; SafeAreaView owns the device bottom inset.
+    scrollContent: { paddingBottom: 30 },
+    footer: { paddingHorizontal: scale(20), paddingTop: 12, paddingBottom: scale(10) },
+    lastOption: { marginBottom: 0 },
     option: {
-        alignItems: 'center',
-        gap: scale(12),
-        borderWidth: 1,
-        borderRadius: scale(12),
+        borderRadius: scale(16),
         paddingHorizontal: scale(14),
-        paddingVertical: scale(11),
+        paddingVertical: scale(12),
         marginBottom: scale(10),
     },
 });

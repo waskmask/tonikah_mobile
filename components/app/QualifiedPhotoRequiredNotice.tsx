@@ -54,7 +54,7 @@ export function QualifiedPhotoRequiredNotice() {
                     <TouchableOpacity
                         accessibilityRole="button"
                         activeOpacity={0.76}
-                        onPress={() => router.push('/edit-profile' as any)}
+                        onPress={() => router.navigate('/(tabs)/(main)/(profile)/profile')}
                         style={[
                             styles.button,
                             { backgroundColor: colors.chrome.primary },

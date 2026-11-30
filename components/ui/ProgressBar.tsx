@@ -2,6 +2,7 @@ import React from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
+import { useProfileSetupStore } from '@/store/profileSetupStore';
 import { CaretLeft, CaretRight } from 'phosphor-react-native';
 import { scale } from '@/hooks/useResponsive';
 import { useColors } from '@/hooks/useColors';
@@ -18,15 +19,19 @@ interface ProgressBarProps {
 // Segments only — no step text anywhere in the flow by design
 export function ProgressBar({ currentStep, totalSteps = 10 }: ProgressBarProps) {
     const colors = useColors();
+    const saving = useProfileSetupStore(state => state.saving);
+    const sessionStartStep = useProfileSetupStore(state => state.sessionStartStep);
     const { isRTL } = useLanguage();
     const track = colors.brand.bg.border;
     const gradient = [colors.brand.gradient.start, colors.brand.gradient.end] as [string, string];
 
     return (
         <View style={styles.wrapper}>
-            {currentStep > 2 ? (
+            {currentStep > Math.max(2, sessionStartStep) ? (
                 <Pressable
-                    onPress={() => router.replace(`/(profile-setup)/step${currentStep - 1}` as any)}
+                    disabled={saving}
+                    accessibilityState={{ disabled: saving }}
+                    onPress={() => { if (router.canGoBack()) router.back(); }}
                     accessibilityRole="button"
                     accessibilityLabel={t('back', 'Back')}
                     hitSlop={10}

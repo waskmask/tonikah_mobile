@@ -4,6 +4,7 @@ import * as SecureStore from 'expo-secure-store';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AppState, Keyboard, Linking, Platform } from 'react-native';
 import { api } from '@/lib/api';
+import { playForegroundMessageTone, stopForegroundMessageTone } from '@/lib/foregroundMessageTone';
 
 type NotificationsModule = typeof import('expo-notifications');
 type NotificationResponse = import('expo-notifications').NotificationResponse;
@@ -17,6 +18,7 @@ const PUSH_BANNER_DATE_KEY = 'tn_push_banner_last_shown';
 let notificationsModule: NotificationsModule | null | undefined;
 let notificationHandlerConfigured = false;
 const handledResponses = new Set<string>();
+const soundedNotifications = new Set<string>();
 
 function getNotifications() {
     if (Platform.OS === 'web') return null;
@@ -221,6 +223,15 @@ export function addPushNotificationListeners(onForegroundMessage?: (message: str
         const body = notification.request.content.body || '';
         const message = [title, body].filter(Boolean).join(': ');
         if (message) onForegroundMessage?.(message);
+        const kind = String(notification.request.content.data?.kind || '');
+        const notificationId = notification.request.identifier;
+        if (AppState.currentState === 'active' && (kind === 'chat_message' || kind === 'chat_request') && !soundedNotifications.has(notificationId)) {
+            soundedNotifications.add(notificationId);
+            if (soundedNotifications.size > 100) soundedNotifications.delete(soundedNotifications.values().next().value!);
+            void getPushPreference().then((enabled) => {
+                if (!disposed && enabled) playForegroundMessageTone();
+            }).catch(() => undefined);
+        }
     });
 
     let disposed = false;
@@ -249,6 +260,7 @@ export function addPushNotificationListeners(onForegroundMessage?: (message: str
         void Notifications.clearLastNotificationResponseAsync().catch(() => undefined);
     };
     const appStateSubscription = AppState.addEventListener('change', (state) => {
+        if (state !== 'active') stopForegroundMessageTone();
         if (state === 'active' && pendingResponse) openResponse(pendingResponse);
     });
     const responseSubscription = Notifications.addNotificationResponseReceivedListener((response) => {
@@ -262,6 +274,7 @@ export function addPushNotificationListeners(onForegroundMessage?: (message: str
 
     return () => {
         disposed = true;
+        stopForegroundMessageTone();
         pendingResponse = null;
         appStateSubscription.remove();
         receivedSubscription.remove();

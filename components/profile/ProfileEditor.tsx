@@ -1,7 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
-  BackHandler,
   Linking,
   Pressable,
   RefreshControl,
@@ -12,7 +11,7 @@ import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 import { useTextModerationPresentation } from '@/hooks/useTextModerationPresentation';
 import { useQuery } from "@tanstack/react-query";
 import * as Location from "expo-location";
-import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
+import { router, useFocusEffect } from "expo-router";
 import {
   Baby,
   Banknote,
@@ -44,7 +43,6 @@ import {
 } from "@/components/ui/icons/PhosphorCompat";
 import { IdentificationBadge, Plant, SketchLogo } from "phosphor-react-native";
 
-import { AppBackTitleBar } from "@/components/app/AppBackTitleBar";
 import { EditProfileMediaEditor } from "@/components/profile/EditProfileMediaEditor";
 import { ProfileCompletionBar } from "@/components/profile/ProfileCompletionBar";
 import { PartnerPreferencePromptCard } from "@/components/profile/PartnerPreferencePromptCard";
@@ -58,16 +56,16 @@ import { Text } from "@/components/ui/Text";
 import { TextEditSheet } from "@/components/ui/TextEditSheet";
 import { Mosque } from "@/components/ui/icons/Mosque";
 import { BabyCarriage as Pram } from "@/components/ui/icons/BabyCarriage";
-import { COUNTRY_OPTIONS, LANGUAGE_OPTIONS, NATIONALITY_OPTIONS } from "@/constants/profileOptions";
+import { COUNTRY_OPTIONS, LANGUAGE_OPTIONS } from "@/constants/profileOptions";
 import { fontFamilyForText, Typography } from "@/constants/typography";
 import { useEmailVerificationGuard } from "@/hooks/useEmailVerificationGuard";
 import { useLanguage } from "@/hooks/useLanguage";
+import { useNationalityOptions } from "@/hooks/useNationalityOptions";
 import { useMasterdataLists } from "@/hooks/useMasterdataLists";
 import { useColors } from "@/hooks/useColors";
 import { useResponsive } from "@/hooks/useResponsive";
 import { useTheme } from "@/hooks/useTheme";
 import { useToast } from "@/hooks/useToast";
-import { useDeliberateRefresh } from "@/hooks/useDeliberateRefresh";
 import { useUnsavedNavigationGuard } from "@/hooks/useUnsavedNavigationGuard";
 import {
   galleryService,
@@ -89,6 +87,8 @@ import {
   selectLabel,
   t as translateText,
   translateCountry,
+  translateNationality,
+  translateDesignation,
 } from "@/lib/profileDisplay";
 import { profileService } from "@/lib/profileService";
 import { hasPartnerPreferenceContent } from "@/lib/partnerPreference";
@@ -297,9 +297,9 @@ const countryValue = (value: unknown) => {
   return raw ? translateCountry(raw) : "";
 };
 
-const formatCountryList = (value: unknown, fallback: string) => {
+const formatNationalityList = (value: unknown, fallback: string) => {
   if (!Array.isArray(value)) return fallback;
-  const labels = value.map(countryValue).filter(Boolean);
+  const labels = value.map(translateNationality).filter(Boolean);
   return labels.length ? labels.join(", ") : fallback;
 };
 
@@ -407,19 +407,23 @@ async function withLocationTimeout<T>(promise: Promise<T>, timeoutMs = 12000): P
 }
 
 export type EditProfileScreenProps = {
-  embedded?: boolean;
+  openEditor?: string;
+  editRequest?: string;
+  onEditorHandled?: () => void;
   active?: boolean;
+  onReady?: () => void;
 };
 
 export default function EditProfileScreen({
-  embedded = false,
+  openEditor,
+  editRequest,
+  onEditorHandled,
   active = true,
+  onReady,
 }: EditProfileScreenProps = {}) {
-  const { returnTo, openEditor, overlay } = useLocalSearchParams<{
-    returnTo?: string | string[];
-    openEditor?: string | string[];
-    overlay?: string | string[];
-  }>();
+  const renderStartedAt = __DEV__ ? performance.now() : 0;
+  const readyLoggedRef = useRef(false);
+  const timingCommitCountRef = useRef(0);
   const { isDark } = useTheme();
   const palette = useColors();
   const { currentLanguage, isRTL } = useLanguage();
@@ -431,19 +435,6 @@ export default function EditProfileScreen({
   const refreshUser = useAuthStore((state) => state.refreshUser);
   const patchUserProfile = useAuthStore((state) => state.patchUserProfile);
   const authUser = useAuthStore((state) => state.user);
-  const returnHref = useMemo(() => {
-    const candidate = Array.isArray(returnTo) ? returnTo[0] : returnTo;
-    if (
-      !candidate ||
-      !candidate.startsWith("/") ||
-      candidate.includes("://") ||
-      candidate.includes("edit-profile")
-    ) {
-      return "/profile";
-    }
-    return candidate;
-  }, [returnTo]);
-
   const cachedProfile = authUser?.profile || null;
   const cachedGalleryResponse = queryClient.getQueryData<GalleryResponse>(queryKeys.gallery.me);
   const cachedGallery = cachedGalleryResponse?.gallery
@@ -513,7 +504,6 @@ export default function EditProfileScreen({
   const { moderationWarning, setModerationWarning, editorSuspended, onEditorDismiss, onWarningDismiss } =
     useTextModerationPresentation(companySheetOpen);
   const [loading, setLoading] = useState(!cachedProfile);
-  const [profileFetched, setProfileFetched] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [savingField, setSavingField] = useState<string | null>(null);
@@ -522,34 +512,13 @@ export default function EditProfileScreen({
   const [summaryDiscarding, setSummaryDiscarding] = useState(false);
   const summaryEditorRef = useRef<ProfileSummaryEditorHandle>(null);
   const initialLoadStartedRef = useRef(false);
-  const companyShortcutHandledRef = useRef(false);
-  const masterdataFocusStartedRef = useRef(false);
-  const hasCachedProfileRef = useRef(Boolean(cachedProfile));
-  const isProfileOverlay = (Array.isArray(overlay) ? overlay[0] : overlay) === "1";
-  const leaveEditProfile = useCallback(() => {
-    if (isProfileOverlay) {
-      router.back();
-      return;
-    }
-    router.replace(returnHref as any);
-  }, [isProfileOverlay, returnHref]);
+  const companyShortcutHandledRef = useRef<string | null>(null);
+  const initialCompletionInputRef = useRef({ profile: cachedProfile, gallery: cachedGallery });
+  const leaveEditProfile = useCallback(() => { router.back(); }, []);
   const summaryNavigation = useUnsavedNavigationGuard({
     dirty: summaryDirty,
     leaveFallback: leaveEditProfile,
-    // An embedded editor must not redirect removal of its owning tabs route.
-    redirectRemovalToFallback: !embedded && !isProfileOverlay,
   });
-
-  useFocusEffect(
-    useCallback(() => {
-      if (embedded || !active) return undefined;
-      const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
-        summaryNavigation.requestClose();
-        return true;
-      });
-      return () => subscription.remove();
-    }, [active, embedded, summaryNavigation.requestClose]),
-  );
 
   const saveSummaryAndLeave = useCallback(async () => {
     if (summaryConfirmSaving) return;
@@ -625,7 +594,6 @@ export default function EditProfileScreen({
       // prefill lives inside ProfileSummaryEditor.
       const moderationMeta = nextProfile.contentModeration || {};
       setCompany(cleanProfileText(moderationCandidateForEditing(moderationMeta.company) || nextProfile.company || ""));
-      setProfileFetched(true);
       setAnnualIncomeCurrency(nextProfile.annual_income?.currency || "USD");
       setAnnualIncomeAmount(nextProfile.annual_income?.amount ? formatAmount(String(nextProfile.annual_income.amount)) : "");
       await loadCompletion(nextProfile, nextGallery);
@@ -637,36 +605,28 @@ export default function EditProfileScreen({
   }, [loadCompletion, patchUserProfile]);
 
   useEffect(() => {
-    const requestedEditor = Array.isArray(openEditor) ? openEditor[0] : openEditor;
-    if (requestedEditor !== 'company' || !profileFetched || companyShortcutHandledRef.current) return;
-    companyShortcutHandledRef.current = true;
+    if (!active || loading || openEditor !== 'company' || !editRequest
+        || companyShortcutHandledRef.current === editRequest) return;
+    companyShortcutHandledRef.current = editRequest;
+    onEditorHandled?.();
+    if (!requireVerified("save")) return;
     setCompanySheetOpen(true);
-  }, [openEditor, profileFetched]);
+  }, [active, loading, openEditor, editRequest, onEditorHandled, requireVerified]);
 
   useFocusEffect(
     useCallback(() => {
-      if (!active) return;
-      if (embedded) {
-        if (!initialLoadStartedRef.current) {
-          initialLoadStartedRef.current = true;
-          void loadCompletion(cachedProfile || {}, cachedGallery);
-        }
-        return;
-      }
-      if (masterdataFocusStartedRef.current) {
-        revalidateMasterdata();
-      } else {
-        masterdataFocusStartedRef.current = true;
-      }
-      const showLoader = !initialLoadStartedRef.current && !hasCachedProfileRef.current;
+      if (!active || initialLoadStartedRef.current) return;
       initialLoadStartedRef.current = true;
-      void loadProfile(showLoader);
-    }, [active, cachedGallery, cachedProfile, embedded, loadCompletion, loadProfile, revalidateMasterdata]),
+      const initial = initialCompletionInputRef.current;
+      void loadCompletion(initial.profile || {}, initial.gallery);
+      // Profile owns focus fetching; cache updates must not trigger a new request.
+    }, [active, loadCompletion]),
   );
 
   const refreshBlocked = saving || Boolean(savingField) || summaryDirty;
   const refreshProfile = useCallback(async () => {
     if (refreshBlocked || refreshing) return;
+    if (__DEV__) console.info('[Media refresh] owner-pull-start');
     setRefreshing(true);
     try {
       revalidateMasterdata();
@@ -677,6 +637,7 @@ export default function EditProfileScreen({
       ]);
 
       if (galleryResult.status === "fulfilled" && galleryResult.value.success) {
+        if (__DEV__) console.info('[Media refresh] owner-gallery-response', { count: galleryResult.value.gallery?.length || 0 });
         queryClient.setQueryData(queryKeys.gallery.me, galleryResult.value);
       } else if (galleryResult.status === "fulfilled") {
         toast.show(
@@ -704,10 +665,6 @@ export default function EditProfileScreen({
       setRefreshing(false);
     }
   }, [loadProfile, patchUserProfile, queryClient, refreshBlocked, refreshing, revalidateMasterdata, t, toast]);
-  const refreshGesture = useDeliberateRefresh(
-    () => void refreshProfile(),
-    !refreshBlocked && !refreshing,
-  );
 
   const makeTranslatedOptions = useCallback(
     (values: readonly string[], namespace?: string): SelectOption[] =>
@@ -729,14 +686,33 @@ export default function EditProfileScreen({
     (key: string): SelectOption[] =>
       (masterdata[key] || []).map((item: any) => ({
         value: item._id || item.value_id,
-        label: formatProfileOptionLabel(item.label || item.name || item._id, currentLanguage),
+        label: key === "designation" ? translateDesignation(item, profile?.gender) : formatProfileOptionLabel(item.label || item.name || item._id, currentLanguage),
         description: item.description,
         key: item.label || item.name,
       })),
-    [currentLanguage, masterdata],
+    [currentLanguage, masterdata, profile?.gender],
   );
 
+  const nationalityChoices = useNationalityOptions(activeMultiField === "nationality", currentLanguage);
+  const nationalityOptions = nationalityChoices.options;
+
+  const countryOptions = useMemo<SelectOption[]>(() => {
+    const startedAt = __DEV__ ? performance.now() : 0;
+    const options = makeTranslatedOptions(COUNTRY_OPTIONS, "countries");
+    if (__DEV__) console.info('[Profile timing] country-options', { elapsedMs: Math.round(performance.now() - startedAt), count: options.length });
+    return options;
+  }, [makeTranslatedOptions]);
+
+  // Both pickers use identical labels/values; their selection state stays separate.
+  const languageOptions = useMemo<SelectOption[]>(() => {
+    const startedAt = __DEV__ ? performance.now() : 0;
+    const options = makeTranslatedOptions(LANGUAGE_OPTIONS, "languages");
+    if (__DEV__) console.info('[Profile timing] language-options', { elapsedMs: Math.round(performance.now() - startedAt), count: options.length });
+    return options;
+  }, [makeTranslatedOptions]);
+
   const fieldOptions = useMemo<Record<string, SelectOption[]>>(() => {
+    const optionsStartedAt = __DEV__ ? performance.now() : 0;
     const gender = String(profile?.gender || "").toLowerCase();
     const maritalOptions = [
       { value: "never_married", label: t("step_3.never_married", "Never married") },
@@ -762,11 +738,10 @@ export default function EditProfileScreen({
     const followingOptionsRaw = toMasterOptions("following");
     const sectFilters = SECT_FILTERS[selectedSectKey];
 
-    return {
-      nationality: makeTranslatedOptions(NATIONALITY_OPTIONS, "countries"),
-      grew_up_in: makeTranslatedOptions(COUNTRY_OPTIONS, "countries"),
-      mother_tongue: makeTranslatedOptions(LANGUAGE_OPTIONS, "languages"),
-      languages_spoken: makeTranslatedOptions(LANGUAGE_OPTIONS, "languages"),
+    const options = {
+      grew_up_in: countryOptions,
+      mother_tongue: languageOptions,
+      languages_spoken: languageOptions,
       born_muslim: [
         { value: "muslim_by_birth", label: t("step_2.muslim_by_birth", "Muslim by birth") },
         { value: "convert_revert", label: t("step_2.converted_reverted", "Convert / Revert") },
@@ -834,7 +809,9 @@ export default function EditProfileScreen({
       ],
       profile_manager: PROFILE_MANAGER_OPTIONS.map((value) => ({ value, label: t(value, displayText(value)) })),
     };
-  }, [makeTranslatedOptions, profile?.gender, profile?.sect, toMasterOptions]);
+    if (__DEV__) console.info('[Profile timing] options', { elapsedMs: Math.round(performance.now() - optionsStartedAt) });
+    return options;
+  }, [currentLanguage, countryOptions, languageOptions, profile?.gender, profile?.sect, toMasterOptions]);
 
   const selectedSingleValue = useCallback((field: string) => fieldValueId(profile?.[field]), [profile]);
   const selectedMultiValue = useCallback((field: string) => fieldValueIds(profile?.[field]), [profile]);
@@ -862,7 +839,7 @@ export default function EditProfileScreen({
           {
             id: "nationality",
             label: t("profile.nationality", "Nationality"),
-            value: formatCountryList(profile?.nationality, fallbackText),
+            value: formatNationalityList(profile?.nationality, fallbackText),
             completionKey: "nationality",
             icon: ShieldCheck,
           },
@@ -1004,7 +981,7 @@ export default function EditProfileScreen({
           {
             id: "designation",
             label: t("profile.designation", "Designation"),
-            value: formatSelect(profile?.designation, fallbackText),
+            value: translateDesignation(profile?.designation, profile?.gender) || fallbackText,
             icon: IdentificationBadge,
           },
           {
@@ -1134,7 +1111,10 @@ export default function EditProfileScreen({
   }, [rows]);
 
   const activeSingleOptions = activeSingleField ? fieldOptions[activeSingleField] || [] : [];
-  const activeMultiOptions: MultiSelectOption[] = activeMultiField ? fieldOptions[activeMultiField] || [] : [];
+  // Lazy nationality preparation must not invalidate unrelated master-data options.
+  const activeMultiOptions: MultiSelectOption[] = activeMultiField === "nationality"
+    ? nationalityOptions
+    : activeMultiField ? fieldOptions[activeMultiField] || [] : [];
   const activeSingleTitle = activeSingleField ? rowById.get(activeSingleField)?.label || "" : "";
   const activeMultiTitle = activeMultiField ? rowById.get(activeMultiField)?.label || "" : "";
   const activeMultiMax = activeMultiField === "nationality" || activeMultiField === "ethnic_group" ? 2 : 5;
@@ -1421,6 +1401,10 @@ export default function EditProfileScreen({
       return;
     }
 
+    // Check before presenting a native editor modal so the gate stays visible.
+    // Save handlers retain their checks in case verification changes while editing.
+    if (!requireVerified("save")) return;
+
     if (row.id === "current_location") {
       setLocationConfirmOpen(true);
       return;
@@ -1443,6 +1427,10 @@ export default function EditProfileScreen({
 
     setActiveSingleField(row.id);
   };
+
+  useEffect(() => {
+    if (__DEV__ && timingCommitCountRef.current++ < 8) console.info('[Profile timing] editor-commit', { renderMs: Math.round(performance.now() - renderStartedAt), loading });
+  });
 
   if (loading) {
     return (
@@ -1585,13 +1573,13 @@ export default function EditProfileScreen({
       // Pressable shell only — layout on the inner View (see field rows)
       <Pressable
         key={config.key}
-        onPress={() => router.push({
+        onPress={() => { if (!requireVerified("save")) return; router.push({
           pathname: "/hobbies-faith",
           params: {
             section: config.type === "hobby" ? "hobbies" : "faith",
-            returnTo: "/edit-profile",
+            returnTo: "/profile",
           },
-        })}
+        }); }}
         accessibilityRole="button"
         accessibilityLabel={config.title}
         accessibilityHint={config.impact ? `+${config.impact}%` : undefined}
@@ -1717,30 +1705,21 @@ export default function EditProfileScreen({
   );
 
   return (
-    <View style={{ flex: 1, backgroundColor: colors.background }}>
-      {!embedded ? (
-        <AppBackTitleBar
-          title={t("edit_profile", "Edit profile")}
-          fallbackHref="/profile"
-          onBack={summaryNavigation.requestClose}
-        />
-      ) : null}
+    <View style={{ flex: 1, backgroundColor: colors.background }} onLayout={() => {
+      if (readyLoggedRef.current) return;
+      readyLoggedRef.current = true;
+      onReady?.();
+    }}>
       <KeyboardAwareScrollView
         style={{ flex: 1 }}
         contentContainerStyle={styles.container}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
         bottomOffset={scale(24)}
-        onScroll={refreshGesture.onScroll}
-        scrollEventThrottle={16}
-        onTouchStart={refreshGesture.onTouchStart}
-        onTouchMove={refreshGesture.onTouchMove}
-        onTouchEnd={refreshGesture.onTouchEnd}
-        onTouchCancel={refreshGesture.onTouchCancel}
         refreshControl={(
           <RefreshControl
             refreshing={refreshing}
-            onRefresh={refreshGesture.guardedRefresh}
+            onRefresh={refreshProfile}
             enabled={!refreshBlocked}
             tintColor={colors.primary}
             colors={[colors.primary]}
@@ -1775,10 +1754,10 @@ export default function EditProfileScreen({
           <PartnerPreferencePromptCard
             title={t("add_partner_preference", "Add partner preference")}
             actionLabel={t("add", "Add")}
-            onPress={() => router.push({
+            onPress={() => { if (!requireVerified("save")) return; router.push({
               pathname: "/partner-preference",
               params: { returnTo: "/profile" },
-            })}
+            }); }}
             style={{ marginTop: 0, marginBottom: scale(24) }}
           />
         ) : null}
@@ -1823,9 +1802,9 @@ export default function EditProfileScreen({
         title={activeMultiTitle}
         maxSelections={activeMultiMax}
         searchEnabled
-        loading={Boolean(activeMultiMasterType && masterdataStatus[activeMultiMasterType] === "loading")}
-        error={Boolean(activeMultiMasterType && masterdataStatus[activeMultiMasterType] === "error")}
-        onRetry={activeMultiMasterType ? () => retryMasterdata(activeMultiMasterType) : undefined}
+        loading={activeMultiField === "nationality" ? nationalityChoices.loading : Boolean(activeMultiMasterType && masterdataStatus[activeMultiMasterType] === "loading")}
+        error={activeMultiField === "nationality" ? nationalityChoices.error : Boolean(activeMultiMasterType && masterdataStatus[activeMultiMasterType] === "error")}
+        onRetry={activeMultiField === "nationality" ? nationalityChoices.retry : activeMultiMasterType ? () => retryMasterdata(activeMultiMasterType) : undefined}
       />
 
       <TextEditSheet

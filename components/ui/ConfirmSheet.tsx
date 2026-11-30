@@ -1,9 +1,10 @@
-import React, { useCallback } from 'react';
-import { ActivityIndicator, View, Pressable, Modal, StyleSheet } from 'react-native';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, View, Pressable, Modal, Platform, StyleSheet, useWindowDimensions } from 'react-native';
 import BottomSheet, {
     BottomSheetBackdrop,
     BottomSheetBackdropProps,
     BottomSheetView,
+    BottomSheetScrollView,
 } from '@gorhom/bottom-sheet';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { Text } from './Text';
@@ -18,6 +19,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 interface ConfirmSheetProps {
     visible: boolean;
     onClose: () => void;
+    onDismiss?: () => void;
     onConfirm: () => void;
     onCancel?: () => void;
     title: string;
@@ -26,6 +28,8 @@ interface ConfirmSheetProps {
     cancelLabel: string;
     confirmLoading?: boolean;
     cancelLoading?: boolean;
+    compact?: boolean;
+    dismissOnBackdropPress?: boolean;
 }
 
 /** Branded confirmation dialog in the same bottom-sheet shell as the select
@@ -33,6 +37,7 @@ interface ConfirmSheetProps {
 export function ConfirmSheet({
     visible,
     onClose,
+    onDismiss,
     onConfirm,
     onCancel,
     title,
@@ -41,12 +46,25 @@ export function ConfirmSheet({
     cancelLabel,
     confirmLoading = false,
     cancelLoading = false,
+    compact = false,
+    dismissOnBackdropPress = true,
 }: ConfirmSheetProps) {
+    const wasVisible = useRef(visible);
+    // Android's non-animated Modal is removed on the visibility commit.
+    // iOS must wait for the native dismissal callback before presenting another modal.
+    useEffect(() => {
+        const dismissed = wasVisible.current && !visible;
+        wasVisible.current = visible;
+        if (dismissed && Platform.OS !== 'ios') onDismiss?.();
+    }, [visible, onDismiss]);
     const palette = useColors();
     const { isRTL } = useLanguage();
     const insets = useSafeAreaInsets();
     const { lightImpact } = useHaptics();
     const busy = confirmLoading || cancelLoading;
+    const { height } = useWindowDimensions();
+    const [contentHeight, setContentHeight] = useState(scale(220));
+    const Content = compact ? BottomSheetScrollView : BottomSheetView;
 
     const renderBackdrop = useCallback(
         (props: BottomSheetBackdropProps) => (
@@ -54,20 +72,23 @@ export function ConfirmSheet({
                 {...props}
                 appearsOnIndex={0}
                 disappearsOnIndex={-1}
-                pressBehavior={busy ? "none" : "close"}
+                pressBehavior={busy || !dismissOnBackdropPress ? "none" : "close"}
                 opacity={0.4}
             />
         ),
-        [busy],
+        [busy, dismissOnBackdropPress],
     );
 
     // Fixed height (dynamic sizing can measure content as 0 — see the select
     // sheets); generous enough for a 4-line message in verbose locales
-    const sheetHeight = scale(240) + insets.bottom;
+    const sheetHeight = compact
+        ? Math.min(contentHeight + 24, height - insets.top - 16)
+        : scale(240) + insets.bottom;
 
     return (
         <Modal
             visible={visible}
+            onDismiss={Platform.OS === 'ios' ? onDismiss : undefined}
             transparent
             animationType="none"
             statusBarTranslucent
@@ -88,16 +109,20 @@ export function ConfirmSheet({
                     backgroundStyle={{ backgroundColor: palette.chrome.common.card }}
                     handleIndicatorStyle={{ backgroundColor: palette.brand.text.muted }}
                 >
-                    <BottomSheetView style={{ flex: 1 }}>
+                    <Content style={{ flex: 1 }}>
+                    <View style={compact ? undefined : { flex: 1 }} onLayout={compact ? (event) => {
+                        const measured = Math.ceil(event.nativeEvent.layout.height);
+                        if (measured > 0) setContentHeight(previous => previous === measured ? previous : measured);
+                    } : undefined}>
                         <View style={styles.header}>
-                            <Text variant="body-sm" className="font-body-bold" style={styles.sheetTitle}>
+                            <Text variant="body-sm" className="font-body-bold" style={[styles.sheetTitle, compact && { flex: 0, textAlign: isRTL ? 'right' : 'left', paddingRight: isRTL ? 0 : scale(28), paddingLeft: isRTL ? scale(28) : 0 }]}>
                                 {title}
                             </Text>
                             <Pressable
                                 onPress={onClose}
                                 disabled={busy}
                                 hitSlop={8}
-                                style={styles.closeButton}
+                                style={[styles.closeButton, compact && isRTL && { right: undefined, left: scale(8) }]}
                             >
                                 <X size={scale(20)} color={palette.brand.text.subtitle} weight="bold" />
                             </Pressable>
@@ -107,16 +132,27 @@ export function ConfirmSheet({
                             variant="body"
                             style={[
                                 styles.message,
+                                compact && { flex: 0 },
                                 {
                                     color: palette.brand.text.body,
-                                    textAlign: 'left',
+                                    textAlign: compact && isRTL ? 'right' : 'left',
                                 },
                             ]}
                         >
                             {message}
                         </Text>
 
-                        <View
+                        {compact ? (
+                            <View style={{ paddingHorizontal: scale(20), paddingTop: scale(16), paddingBottom: insets.bottom + 12, gap: 8 }}>
+                                <GradientButton title={confirmLabel} onPress={onConfirm} loading={confirmLoading}
+                                    disabled={busy} widthMode="full" height={44} textSize={15} />
+                                <Pressable accessibilityRole="button" disabled={busy} onPress={() => { lightImpact(); (onCancel || onClose)(); }}
+                                    style={{ minHeight: scale(44), alignItems: 'center', justifyContent: 'center', paddingVertical: 8 }}>
+                                    {cancelLoading ? <ActivityIndicator color={palette.chrome.primary} /> :
+                                        <Text variant="body-sm" className="font-body-medium" style={{ color: palette.brand.text.body, textAlign: 'center' }}>{cancelLabel}</Text>}
+                                </Pressable>
+                            </View>
+                        ) : <View
                             style={[
                                 styles.buttons,
                                 { flexDirection: 'row', paddingBottom: insets.bottom + scale(12) },
@@ -156,8 +192,9 @@ export function ConfirmSheet({
                                     textSize={15}
                                 />
                             </View>
-                        </View>
-                    </BottomSheetView>
+                        </View>}
+                    </View>
+                    </Content>
                 </BottomSheet>
             </GestureHandlerRootView>
         </Modal>

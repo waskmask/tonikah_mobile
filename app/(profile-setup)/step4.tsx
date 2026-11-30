@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState } from 'react';
 import { View, ScrollView, KeyboardAvoidingView, Platform, StyleSheet } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -14,53 +14,49 @@ import { useTheme } from '@/hooks/useTheme';
 import { scale } from '@/hooks/useResponsive';
 import { ProfileSetupTokens } from '@/constants/uiTokens';
 import { profileService } from '@/lib/profileService';
+import { useProfileSetupField } from '@/hooks/useProfileSetupField';
 import { useProfileSetupStore } from '@/store/profileSetupStore';
 import { useAuthStore } from '@/store/authStore';
 import { toast } from '@/hooks/useToast';
 import { Ruler, Palette, Users2 } from '@/components/ui/icons/PhosphorCompat';
 import { formatProfileOptionLabel } from '@/lib/profileOptionLabels';
 import { apiMessage } from '@/lib/profileDisplay';
+import { useProfileSetupMasterdata } from '@/hooks/useProfileSetupMasterdata';
 
 export default function Step4() {
-    const { t, i18n } = useTranslation(['common', 'ethnic_groups']);
+    const { t, i18n } = useTranslation(['common', 'ethnic_group']);
     const { isDark } = useTheme();
-    const { setProfileData, masterdata, setMasterdata } = useProfileSetupStore();
+    const { setProfileData, profileData, masterdata } = useProfileSetupStore();
     const iconColor = isDark ? '#B0B0B5' : '#7D7266';
 
-    const [height, setHeight] = useState('');
-    const [complexion, setComplexion] = useState('');
-    const [ethnicGroup, setEthnicGroup] = useState<string[]>([]);
+    const [height, setHeight] = useProfileSetupField<string>('height', profileData.height?.value_id || '');
+    const [complexion, setComplexion] = useProfileSetupField<string>('complexion', profileData.complexion?.value_id || '');
+    const [ethnicGroup, setEthnicGroup] = useProfileSetupField<string[]>('ethnic_group', (profileData.ethnic_group || []).map((item: any) => item.value_id).filter(Boolean));
 
     const [loading, setLoading] = useState(false);
     const [activeSheet, setActiveSheet] = useState<string | null>(null);
     const [errors, setErrors] = useState<Record<string, string>>({});
 
-    useEffect(() => {
-        const fetchData = async () => {
-            if (!masterdata.height) {
-                try {
-                    const [hRes, cRes, eRes] = await Promise.all([
-                        profileService.fetchMasterdata('height'),
-                        profileService.fetchMasterdata('complexion'),
-                        profileService.fetchMasterdata('ethnic_group'),
-                    ]);
-                    setMasterdata({
-                        height: hRes.data || [],
-                        complexion: cRes.data || [],
-                        ethnic_group: eRes.data || [],
-                    });
-                } catch { }
-            }
-        };
-        fetchData();
-    }, []);
+    const heightRequest = useProfileSetupMasterdata('height');
+    const complexionRequest = useProfileSetupMasterdata('complexion');
+    const ethnicRequest = useProfileSetupMasterdata('ethnic_group');
 
     const toOpts = (key: string): SelectOption[] =>
-        (masterdata[key] || []).map((item: any) => ({
-            value: item._id || item.value_id,
-            label: formatProfileOptionLabel(item.label || item.name || item._id, i18n.language),
-            description: item.description,
-        }));
+        (masterdata[key] || []).map((item: any) => {
+            const rawLabel = item.label || item.name || item._id;
+            const fallback = formatProfileOptionLabel(rawLabel, i18n.language);
+            // Translate display labels only; the API resolves the original ID.
+            const label = key === 'complexion'
+                ? t(rawLabel, { ns: 'common', defaultValue: fallback })
+                : key === 'ethnic_group'
+                    ? t(rawLabel, { ns: 'ethnic_group', defaultValue: fallback })
+                    : fallback;
+            return {
+                value: item._id || item.value_id,
+                label,
+                description: item.description,
+            };
+        });
 
     const getLabel = (v: string, opts: SelectOption[]) => opts.find((o) => o.value === v)?.label || '';
 
@@ -76,6 +72,9 @@ export default function Step4() {
 
     const handleSubmit = async () => {
         if (!validate()) return;
+        const session = useProfileSetupStore.getState();
+        if (session.saving) return;
+        session.setSaving(true);
         setLoading(true);
         try {
             const payload = {
@@ -84,6 +83,7 @@ export default function Step4() {
                 ethnic_group: ethnicGroup.map((id) => ({ value_id: id })),
             };
             const res = await profileService.updateProfile(payload);
+            if (useProfileSetupStore.getState().sessionId !== session.sessionId) return;
             if (res.success) {
                 setProfileData(payload);
                 // Keep the cached /me user in sync so reload resumes correctly
@@ -95,6 +95,7 @@ export default function Step4() {
         } catch {
             toast.show(apiMessage('server_error_default'), 'error');
         } finally {
+            if (useProfileSetupStore.getState().sessionId === session.sessionId) session.setSaving(false);
             setLoading(false);
         }
     };
@@ -136,9 +137,9 @@ export default function Step4() {
 
             <View style={styles.footer}><GradientButton title={t('common:continue', { defaultValue: 'Continue' })} onPress={handleSubmit} loading={loading} disabled={loading} widthMode="full" height={40} textSize={15} /></View>
 
-            <SingleSelectSheet visible={activeSheet === 'height'} onClose={() => setActiveSheet(null)} onSelect={(v) => { setHeight(v); setErrors((e) => ({ ...e, height: '' })); }} options={heightOpts} selected={height} title={t('common:height', { defaultValue: 'Height' })} searchEnabled />
-            <SingleSelectSheet visible={activeSheet === 'complexion'} onClose={() => setActiveSheet(null)} onSelect={(v) => { setComplexion(v); setErrors((e) => ({ ...e, complexion: '' })); }} options={complexionOpts} selected={complexion} title={t('common:complexion', { defaultValue: 'Complexion' })} />
-            <MultiSelectSheet visible={activeSheet === 'ethnic'} onClose={() => setActiveSheet(null)} onConfirm={(v) => { setEthnicGroup(v); setErrors((e) => ({ ...e, ethnicGroup: '' })); }} options={ethnicOpts} selected={ethnicGroup} title={t('common:ethnic_group', { defaultValue: 'Ethnic Group' })} maxSelections={2} searchEnabled />
+            <SingleSelectSheet {...heightRequest} visible={activeSheet === 'height'} onClose={() => setActiveSheet(null)} onSelect={(v) => { setHeight(v); setErrors((e) => ({ ...e, height: '' })); }} options={heightOpts} selected={height} title={t('common:height', { defaultValue: 'Height' })} searchEnabled searchPlaceholder={t('common:search', { defaultValue: 'Search' })} />
+            <SingleSelectSheet {...complexionRequest} visible={activeSheet === 'complexion'} onClose={() => setActiveSheet(null)} onSelect={(v) => { setComplexion(v); setErrors((e) => ({ ...e, complexion: '' })); }} options={complexionOpts} selected={complexion} title={t('common:complexion', { defaultValue: 'Complexion' })} />
+            <MultiSelectSheet {...ethnicRequest} drawerAnimation="slide" visible={activeSheet === 'ethnic'} onClose={() => setActiveSheet(null)} onConfirm={(v) => { setEthnicGroup(v); setErrors((e) => ({ ...e, ethnicGroup: '' })); }} options={ethnicOpts} selected={ethnicGroup} title={t('common:ethnic_group', { defaultValue: 'Ethnic group' })} maxSelections={2} searchEnabled searchPlaceholder={t('common:search', { defaultValue: 'Search' })} />
         </SafeAreaView>
     );
 }

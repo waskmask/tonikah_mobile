@@ -15,7 +15,7 @@ type AppMenuButtonProps = {
 export function AppMenuButton({ onPress, accessibilityLabel }: AppMenuButtonProps) {
     const { isDark } = useTheme();
     const isAndroid = Platform.OS === 'android';
-    const size = scale(isAndroid ? 36 : 34);
+    const size = Math.max(48, scale(isAndroid ? 36 : 34));
     const iconColor = isDark ? '#E5E5E7' : '#201B15';
 
     return (
@@ -27,7 +27,7 @@ export function AppMenuButton({ onPress, accessibilityLabel }: AppMenuButtonProp
             style={[styles.button, { width: size, height: size }]}
         >
             {({ pressed }) => (
-                <View pointerEvents="none" style={[styles.icon, pressed && styles.pressed]}>
+                <View pointerEvents="none" style={[styles.feedback, pressed && { backgroundColor: isDark ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.07)' }, pressed && styles.pressed]}>
                     <List size={scale(22)} style={styles.icon} color={iconColor} weight="bold" />
                 </View>
             )}
@@ -46,6 +46,7 @@ const styles = StyleSheet.create({
         width: scale(22),
         height: scale(22),
     },
+    feedback: { width: '100%', height: '100%', borderRadius: 24, alignItems: 'center', justifyContent: 'center' },
     pressed: {
         opacity: 0.78,
         transform: [{ scale: 0.97 }],

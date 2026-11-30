@@ -22,11 +22,17 @@ function flatten(style) {
     return style && typeof style === 'object' ? style : {};
 }
 
-function setup({ presentation = 'drawer', os = 'ios', isRTL = false, isDark = false, ...overrides } = {}) {
+function setup({ presentation = 'drawer', os = 'ios', isRTL = false, isDark = false, reduceMotion = false, ...overrides } = {}) {
     const hooks = [];
     const effects = [];
     const actions = [];
     const keyboardListeners = new Map();
+    const animations = [];
+    class AnimatedValue {
+        constructor(value) { this.value = value; }
+        setValue(value) { this.value = value; }
+        stopAnimation() { this.pending?.({ finished: false }); this.pending = undefined; }
+    }
     let cursor = 0;
     let dirty = false;
     let tree;
@@ -62,6 +68,23 @@ function setup({ presentation = 'drawer', os = 'ios', isRTL = false, isDark = fa
     const animation = { duration() { return this; }, easing() { return this; } };
     const native = Object.fromEntries(['View', 'Pressable', 'Modal', 'FlatList', 'TextInput', 'KeyboardAvoidingView', 'ActivityIndicator'].map((name) => [name, name]));
     Object.assign(native, {
+        Animated: {
+            View: 'NativeAnimatedView', Value: AnimatedValue,
+            timing(value, config) {
+                return { start(callback) {
+                    value.stopAnimation();
+                    value.pending = callback;
+                    animations.push({ ...config, finish() {
+                        value.value = config.toValue;
+                        const complete = value.pending;
+                        value.pending = undefined;
+                        complete?.({ finished: true });
+                    } });
+                } };
+            },
+        },
+        Easing: { bezier: () => () => 0 },
+        useWindowDimensions: () => ({ width: 390, height: 844 }),
         Platform: { OS: os }, Keyboard: {
             dismiss: () => actions.push('dismiss'),
             addListener(name, callback) {
@@ -89,6 +112,7 @@ function setup({ presentation = 'drawer', os = 'ios', isRTL = false, isDark = fa
                 __esModule: true, default: { View: 'AnimatedView' }, Easing: { bezier: () => ({}) },
                 FadeIn: animation, SlideInDown: animation, SlideInLeft: animation, SlideInRight: animation,
             };
+            if (name === '@/hooks/useReducedMotion') return { useReducedMotion: () => reduceMotion };
             if (name === '@/hooks/useTheme') return { useTheme: () => ({ isDark }) };
             if (name === '@/hooks/useLanguage') return { useLanguage: () => ({ isRTL }) };
             if (name === '@/hooks/useColors') return { useColors: () => palette };
@@ -129,7 +153,7 @@ function setup({ presentation = 'drawer', os = 'ios', isRTL = false, isDark = fa
     render();
     render();
     return {
-        actions, render, find, props,
+        actions, render, find, props, animations,
         nodes: () => descendants(tree),
         keyboardEvent: name => { for (const listener of keyboardListeners.get(name) || []) listener(); },
         unmount: () => { for (const hook of hooks) hook?.cleanup?.(); },
@@ -399,3 +423,61 @@ for (const presentation of ['drawer', 'sheet']) {
         });
     }
 }
+
+for (const os of ['android', 'ios']) {
+    for (const isRTL of [false, true]) {
+        test(`slide drawer ${os} RTL=${isRTL}: opens and exits before confirming, with duplicate close protection`, () => {
+            const f = setup({ os, isRTL, drawerAnimation: 'slide', selected: ['de'] });
+            assert.equal(f.find('Modal').props.animationType, 'none');
+            assert.equal(f.find('Modal').props.transparent, true);
+            f.find('Modal').props.onShow();
+            assert.equal(f.animations.at(-1).toValue, 0);
+            assert.equal(f.animations.at(-1).duration, 220);
+            f.animations.at(-1).finish();
+            f.row('fr').props.onPress(); f.render();
+            assert.equal(f.row('it').props.disabled, true, 'Two-selection limit is preserved');
+            f.find('GradientButton').props.onPress(); f.render();
+            assert.equal(f.find('NativeAnimatedView').props.pointerEvents, 'none');
+            assert.equal(f.animations.at(-1).toValue, isRTL ? -390 : 390);
+            assert.equal(f.animations.at(-1).useNativeDriver, true);
+            assert.ok(!f.actions.includes('close'));
+            assert.ok(!f.actions.some(Array.isArray), 'Do not commit before exit completes');
+            f.find('Modal').props.onRequestClose();
+            assert.equal(f.animations.length, 2);
+            f.animations.at(-1).finish();
+            assert.deepEqual(f.actions.slice(-2), [['confirm', ['de', 'fr']], 'close']);
+        });
+    }
+}
+
+test('slide drawer cancellation discards draft and permits reopening', () => {
+    const f = setup({ os: 'android', drawerAnimation: 'slide', selected: ['de'] });
+    f.row('fr').props.onPress(); f.render();
+    f.find('Modal').props.onRequestClose();
+    assert.ok(!f.actions.includes('close'));
+    f.animations.at(-1).finish();
+    assert.ok(!f.actions.some(Array.isArray));
+    f.props.visible = false; f.render();
+    f.props.visible = true; f.render();
+    f.find('Modal').props.onShow(); f.animations.at(-1).finish();
+    f.find('GradientButton').props.onPress(); f.animations.at(-1).finish();
+    assert.deepEqual(f.actions.slice(-2), [['confirm', ['de']], 'close']);
+});
+
+test('slide drawer unmount cancels pending confirmation', () => {
+    const f = setup({ drawerAnimation: 'slide', selected: ['de'] });
+    f.find('GradientButton').props.onPress();
+    f.unmount();
+    f.animations.at(-1).finish();
+    assert.ok(!f.actions.includes('close'));
+    assert.ok(!f.actions.some(Array.isArray));
+});
+
+test('slide drawer respects reduced motion', () => {
+    const f = setup({ drawerAnimation: 'slide', reduceMotion: true });
+    f.find('Modal').props.onShow();
+    assert.equal(f.animations.at(-1).duration, 0);
+    f.find('Modal').props.onRequestClose();
+    assert.equal(f.animations.at(-1).duration, 0);
+    assert.equal(f.animations.at(-1).toValue, 0);
+});

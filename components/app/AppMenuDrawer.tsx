@@ -1,5 +1,5 @@
 import React from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { router, type Href, usePathname } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
@@ -29,7 +29,7 @@ import { useWebSupport } from '@/hooks/useWebSupport';
 import { useWebFeedback } from '@/hooks/useWebFeedback';
 import { scale } from '@/hooks/useResponsive';
 import { fontFamilyForText } from '@/constants/typography';
-import { NavigationTypeTokens } from '@/constants/uiTokens';
+import { HeaderTokens, NavigationTypeTokens } from '@/constants/uiTokens';
 import { MEMBERSHIP_PURCHASES_ENABLED } from '@/constants/releaseFeatures';
 
 type MenuItemBase = {
@@ -153,7 +153,7 @@ export function AppMenuDrawerContent({
                 >
                     {textValue(t('menu'), 'Menu')}
                 </Text>
-                <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel={textValue(t('close_menu'), 'Close menu')} style={styles.closeButton} hitSlop={10}>
+                <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel={textValue(t('close_menu'), 'Close menu')} style={({ pressed }) => [styles.closeButton, pressed && { backgroundColor: isDark ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.07)' }]} hitSlop={6}>
                     <X size={24} color={headingColor} strokeWidth={2.1} />
                 </Pressable>
             </View>
@@ -239,7 +239,7 @@ function MenuRow({
             accessibilityState={{ disabled, busy: loading }}
             style={({ pressed }) => [
                 styles.menuRow,
-                pressed && { backgroundColor: isDark ? 'rgba(255,255,255,0.04)' : 'rgba(37,50,43,0.04)' },
+                pressed && { backgroundColor: isDark ? 'rgba(255,255,255,0.10)' : 'rgba(37,50,43,0.08)' },
             ]}
         >
             <View style={[styles.rowContent, { flexDirection: 'row' }]}>
@@ -268,19 +268,21 @@ const styles = StyleSheet.create({
         flex: 1,
     },
     header: {
-        height: scale(50),
+        minHeight: HeaderTokens.minHeight,
         alignItems: 'center',
         borderBottomWidth: StyleSheet.hairlineWidth,
-        paddingHorizontal: scale(14),
+        paddingHorizontal: HeaderTokens.paddingHorizontal,
     },
     headerTitle: {
         flex: 1,
         ...NavigationTypeTokens.drawerTitle,
     },
     closeButton: {
-        width: scale(34),
-        height: scale(34),
-        borderRadius: scale(17),
+        // Match AppMenuButton's target and trailing inset in both LTR and RTL.
+        width: Math.max(48, scale(Platform.OS === 'android' ? 36 : 34)),
+        height: Math.max(48, scale(Platform.OS === 'android' ? 36 : 34)),
+        marginEnd: scale(4),
+        borderRadius: 24,
         alignItems: 'center',
         justifyContent: 'center',
     },

@@ -10,6 +10,7 @@ import { AppMenuProvider } from '@/components/app/AppMenuProvider';
 import { MembershipAccessListener } from '@/components/app/MembershipAccessListener';
 import { NativeTabAvatarRenderer, type NativeTabAvatar } from '@/components/app/NativeTabAvatarRenderer';
 import { usePeriodicLocationRefresh } from '@/hooks/usePeriodicLocationRefresh';
+import { useProfileTabPress } from '@/hooks/useProfileTabPress';
 import { useChatSocket } from '@/hooks/useChatSocket';
 import { useColors } from '@/hooks/useColors';
 import { useLanguage } from '@/hooks/useLanguage';
@@ -19,6 +20,7 @@ import { galleryService, type GalleryItem, type GalleryResponse } from '@/lib/ga
 import { profileService } from '@/lib/profileService';
 import { profileAvatarImage } from '@/lib/profileDisplay';
 import { queryKeys } from '@/lib/queryKeys';
+import { canFetchOwnGallery } from '@/lib/galleryEligibility';
 import { useAuthStore } from '@/store/authStore';
 import { Typography } from '@/constants/typography';
 import { formatBadgeCount, NavigationTypeTokens } from '@/constants/uiTokens';
@@ -49,6 +51,7 @@ function unreadFromResponse(value: any) {
 }
 
 export default function TabsLayout() {
+    const onProfileTabPress = useProfileTabPress();
     usePeriodicLocationRefresh();
 
     const colors = useColors();
@@ -59,6 +62,7 @@ export default function TabsLayout() {
     const { currentLanguage, isRTL, t } = useLanguage();
     const queryClient = useQueryClient();
     const cachedUser = useAuthStore((state) => state.user);
+    const galleryEnabled = useAuthStore(canFetchOwnGallery);
     const patchUserProfile = useAuthStore((state) => state.patchUserProfile);
     const labelFontFamily = currentLanguage === 'ar'
         ? Typography.font.arabic.semi
@@ -93,7 +97,7 @@ export default function TabsLayout() {
     const { data: myGallery } = useQuery<GalleryResponse>({
         queryKey: queryKeys.gallery.me,
         queryFn: galleryService.fetchMe,
-        enabled: !mySummary?.avatarThumbUrl,
+        enabled: galleryEnabled && !mySummary?.avatarThumbUrl,
         staleTime: 60_000,
     });
 
@@ -171,7 +175,7 @@ export default function TabsLayout() {
                 renderingMode="template"
             />
         </NativeTabs.Trigger>,
-        <NativeTabs.Trigger key="profile" name="(profile)" disableAutomaticContentInsets={Platform.OS === 'ios'}>
+        <NativeTabs.Trigger key="profile" name="(profile)" disablePopToTop disableAutomaticContentInsets={Platform.OS === 'ios'}>
             <NativeTabs.Trigger.Label>{safeLabel(t('profile'), 'Profile')}</NativeTabs.Trigger.Label>
             <NativeTabs.Trigger.Icon
                 sf={Platform.OS === 'ios' && !iosAvatarSource ? 'person' : undefined}
@@ -193,6 +197,9 @@ export default function TabsLayout() {
             <View style={styles.navigatorHost}>
                 {/* Labels update through props; language changes must preserve tab stacks. */}
                 <NativeTabs
+                screenListeners={({ route }) => ({
+                    tabPress: event => onProfileTabPress(route.name, event.data?.isPrevented),
+                })}
                 backBehavior="history"
                 minimizeBehavior="never"
                 disableTransparentOnScrollEdge

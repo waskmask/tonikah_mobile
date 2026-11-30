@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
-import { useFocusEffect, useIsFocused } from 'expo-router';
+import { useFocusEffect, useIsFocused, useLocalSearchParams } from 'expo-router';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
     Easing,
@@ -11,7 +11,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import EditProfileScreen from './edit-profile';
+import EditProfileScreen from '@/components/profile/ProfileEditor';
 import { Text } from '@/components/ui/Text';
 import { UserProfileView } from '@/components/profile/UserProfileView';
 import { useColors } from '@/hooks/useColors';
@@ -23,6 +23,7 @@ import { queryKeys } from '@/lib/queryKeys';
 import { scheduleIdleWork } from '@/lib/idleWork';
 import { useAuthStore } from '@/store/authStore';
 import { DevRenderProfiler } from '@/components/dev/DevRenderProfiler';
+import { HeardAboutUsProfilePrompt } from '@/components/profile/HeardAboutUsProfilePrompt';
 
 type ProfileData = Record<string, any>;
 type ProfileMode = 'edit' | 'preview';
@@ -193,6 +194,7 @@ function ProfileModeBar({ mode, onChange }: { mode: ProfileMode; onChange: (mode
 
 export default function ProfileScreen() {
     const isFocused = useIsFocused();
+    const params = useLocalSearchParams<{ openEditor?: string; editRequest?: string }>();
     const colors = useColors();
     const { isRTL } = useLanguage();
     const insets = useSafeAreaInsets();
@@ -213,7 +215,14 @@ export default function ProfileScreen() {
         enabled: false,
     });
     const [mode, setMode] = useState<ProfileMode>('edit');
-    const [editorMounted, setEditorMounted] = useState(isFocused);
+    const [editorRequest, setEditorRequest] = useState<{ openEditor?: string; editRequest: string } | null>(null);
+    useEffect(() => {
+        if (!params.editRequest) return;
+        setMode('edit');
+        setEditorRequest({ openEditor: params.openEditor, editRequest: params.editRequest });
+    }, [params.openEditor, params.editRequest]);
+    const [editorMounted, setEditorMounted] = useState(false);
+    const editorStartRef = useRef<number | null>(null);
     const [previewMounted, setPreviewMounted] = useState(false);
     const [profile, setProfile] = useState<ProfileData | null>(() =>
         initialUserRef.current
@@ -240,8 +249,19 @@ export default function ProfileScreen() {
     }, []);
 
     useEffect(() => {
-        if (isFocused) setEditorMounted(true);
-    }, [isFocused]);
+        if (!isFocused || editorMounted) return;
+        editorStartRef.current = performance.now();
+        if (__DEV__) console.info('[Profile timing] editor-focus');
+        // Paint the native loading indicator before mounting the editor.
+        let secondFrame: number | undefined;
+        const firstFrame = requestAnimationFrame(() => {
+            secondFrame = requestAnimationFrame(() => setEditorMounted(true));
+        });
+        return () => {
+            cancelAnimationFrame(firstFrame);
+            if (secondFrame !== undefined) cancelAnimationFrame(secondFrame);
+        };
+    }, [isFocused, editorMounted]);
 
     useEffect(() => {
         const nextPage = mode === 'preview' ? 1 : 0;
@@ -285,11 +305,14 @@ export default function ProfileScreen() {
 
     const loadProfile = useCallback(async () => {
         setError('');
+        const requestStartedAt = __DEV__ ? performance.now() : 0;
+        if (__DEV__) console.info('[Profile timing] requests-start');
         const [meRes, galleryRes] = await Promise.all([
             profileService.fetchMe(),
             galleryService.fetchMe(),
         ]);
 
+        if (__DEV__) console.info('[Profile timing] requests-finished', { elapsedMs: Math.round(performance.now() - requestStartedAt), profileSuccess: meRes.success, gallerySuccess: galleryRes.success });
         if (!meRes.success || !meRes.user) {
             setError(meRes.message || 'profile_unavailable');
             return false;
@@ -466,6 +489,7 @@ export default function ProfileScreen() {
             ]}
         >
             <ProfileModeBar mode={mode} onChange={changeMode} />
+            <HeardAboutUsProfilePrompt available={isFocused && !loading && editorMounted} />
             <GestureDetector gesture={pagerGesture}>
                 <View style={styles.content}>
                     <Animated.View
@@ -476,13 +500,23 @@ export default function ProfileScreen() {
                         ]}
                     >
                         <View style={[styles.page, { width: pageWidth, direction: isRTL ? 'rtl' : 'ltr' }]}>
-                            {editorMounted || isFocused ? (
+                            {editorMounted ? (
+                                <DevRenderProfiler id="ProfileEditor">
                                 <MemoizedEditProfileScreen
                                     key={editRefreshVersion}
-                                    embedded
+                                    openEditor={editorRequest?.openEditor}
+                                    editRequest={editorRequest?.editRequest}
+                                    onEditorHandled={() => setEditorRequest(null)}
                                     active={isFocused && mode === 'edit'}
+                                    onReady={() => {
+                                        if (__DEV__ && editorStartRef.current !== null) {
+                                            console.info('[Profile timing] editor-layout', { elapsedMs: Math.round(performance.now() - editorStartRef.current) });
+                                            editorStartRef.current = null;
+                                        }
+                                    }}
                                 />
-                            ) : null}
+                                </DevRenderProfiler>
+                            ) : <View style={styles.center}><ActivityIndicator color={colors.chrome.primary} /></View>}
                         </View>
                         <View style={[styles.page, { width: pageWidth, direction: isRTL ? 'rtl' : 'ltr' }]}>
                             {previewMounted ? (
@@ -493,6 +527,7 @@ export default function ProfileScreen() {
                                         showClose={false}
                                         showHeader={false}
                                         isOwnProfile
+                                        onEditProfile={() => changeMode('edit')}
                                         publicPreview
                                         showPartnerPreferenceEdit
                                         refreshing={refreshing}

@@ -1,9 +1,9 @@
-import React, { useCallback, useMemo, useState } from 'react';
-import { ActivityIndicator, Linking, Platform, Pressable, StyleSheet, View } from 'react-native';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, AppState, Linking, Platform, Pressable, StyleSheet, View } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Location from 'expo-location';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { Text } from '@/components/ui/Text';
 import { GradientButton } from '@/components/ui/GradientButton';
@@ -15,6 +15,7 @@ import { useTheme } from '@/hooks/useTheme';
 import { scale } from '@/hooks/useResponsive';
 import { ProfileSetupTokens } from '@/constants/uiTokens';
 import { profileService } from '@/lib/profileService';
+import { useProfileSetupField } from '@/hooks/useProfileSetupField';
 import { useProfileSetupStore } from '@/store/profileSetupStore';
 import { useAuthStore } from '@/store/authStore';
 import { toast } from '@/hooks/useToast';
@@ -102,18 +103,22 @@ async function withLocationTimeout<T>(promise: Promise<T>, timeoutMs = 12000): P
 export default function Step8() {
     const { t, i18n } = useTranslation(['common', 'countries']);
     const { isDark } = useTheme();
-    const { setProfileData } = useProfileSetupStore();
+    const { setProfileData, profileData } = useProfileSetupStore();
     const placesSearchLanguage = useMemo(() => normalizeLanguage(i18n.language), [i18n.language]);
     const displayLocale = placesSearchLanguage;
 
-    const [city, setCity] = useState('');
-    const [countryCode, setCountryCode] = useState('');
-    const [countryDisplay, setCountryDisplay] = useState('');
-    const [stateName, setStateName] = useState('');
-    const [placeId, setPlaceId] = useState('');
-    const [geo, setGeo] = useState<{ lat: number; lng: number } | null>(null);
+    const [city, setCity] = useProfileSetupField<string>('location.city', profileData.current_location?.city || '');
+    const [countryCode, setCountryCode] = useProfileSetupField<string>('location.countryCode', profileData.current_location?.country || '');
+    const [countryDisplay, setCountryDisplay] = useProfileSetupField<string>('location.countryDisplay', '');
+    const [stateName, setStateName] = useProfileSetupField<string>('location.stateName', profileData.current_location?.state || '');
+    const [placeId, setPlaceId] = useProfileSetupField<string>('location.placeId', profileData.current_location?.place_id || '');
+    const [geo, setGeo] = useProfileSetupField<{ lat: number; lng: number } | null>('location.geo',
+        profileData.current_location?.geo?.coordinates?.length === 2
+            ? { lng: profileData.current_location.geo.coordinates[0], lat: profileData.current_location.geo.coordinates[1] }
+            : null);
 
     const [detectingLocation, setDetectingLocation] = useState(false);
+    const [permissionCanAskAgain, setPermissionCanAskAgain] = useState(false);
     const [locationRecovery, setLocationRecovery] = useState<LocationRecovery | null>(null);
     const [loading, setLoading] = useState(false);
     const [errors, setErrors] = useState<Record<string, string>>({});
@@ -140,22 +145,60 @@ export default function Step8() {
         setErrors((current) => ({ ...current, city: '' }));
     }, [displayLocale, t]);
 
-    const detectCurrentLocation = async () => {
+    const focused = useRef(false);
+    const visit = useRef(0);
+    const pending = useRef(false);
+    const startOnFocus = useRef<() => void>(() => {});
+    const waitingForSettings = useRef(false);
+    const settingsRecheckQueued = useRef(false);
+    const recheckSettings = useRef<() => void>(() => {});
+
+    const detectCurrentLocation = async (mode: 'auto' | 'manual' | 'retry' | 'settings' = 'manual') => {
+        if (!focused.current || pending.current) return;
+        pending.current = true;
+        const requestVisit = visit.current;
+        const sessionId = useProfileSetupStore.getState().sessionId;
+        const isCurrent = () => focused.current && visit.current === requestVisit
+            && useProfileSetupStore.getState().sessionId === sessionId;
         setDetectingLocation(true);
-        setLocationRecovery(null);
         setErrors((current) => ({ ...current, city: '' }));
         try {
             let permission = await Location.getForegroundPermissionsAsync();
-            if (permission.status !== Location.PermissionStatus.GRANTED && permission.canAskAgain) {
+            if (!isCurrent()) return;
+            // Automatic entry may ask once for an undecided permission, never re-prompt a denial.
+            if (permission.status !== Location.PermissionStatus.GRANTED && permission.canAskAgain
+                && (mode !== 'auto' || permission.status === Location.PermissionStatus.UNDETERMINED)) {
                 permission = await Location.requestForegroundPermissionsAsync();
+                if (!isCurrent()) return;
             }
-
             if (permission.status !== Location.PermissionStatus.GRANTED) {
+                setPermissionCanAskAgain(permission.canAskAgain);
                 setLocationRecovery('permission_denied');
+                if (mode === 'settings' && !permission.canAskAgain) {
+                    waitingForSettings.current = true;
+                    await Linking.openSettings();
+                }
                 return;
             }
 
-            const servicesEnabled = await Location.hasServicesEnabledAsync();
+            let servicesEnabled = await Location.hasServicesEnabledAsync();
+            if (!isCurrent()) return;
+            if (!servicesEnabled && (mode === 'settings' || mode === 'retry')) {
+                setLocationRecovery('services_disabled');
+                if (Platform.OS !== 'android') {
+                    waitingForSettings.current = true;
+                    await Linking.openSettings();
+                    return;
+                }
+                try {
+                    await Location.enableNetworkProviderAsync();
+                } catch {
+                    return; // Keep the recovery UI when the native prompt is declined.
+                }
+                if (!isCurrent()) return;
+                servicesEnabled = await Location.hasServicesEnabledAsync();
+                if (!isCurrent()) return;
+            }
             if (!servicesEnabled) {
                 setLocationRecovery('services_disabled');
                 return;
@@ -167,115 +210,80 @@ export default function Step8() {
                     Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }),
                 );
             } catch {
-                position = await Location.getLastKnownPositionAsync({
-                    maxAge: 5 * 60 * 1000,
-                    requiredAccuracy: 5000,
-                });
+                if (!isCurrent()) return;
+                position = await Location.getLastKnownPositionAsync({ maxAge: 5 * 60 * 1000, requiredAccuracy: 5000 });
             }
-
+            if (!isCurrent()) return;
             if (!position) {
                 setLocationRecovery('location_unavailable');
                 return;
             }
-
-            const lat = position.coords.latitude;
-            const lng = position.coords.longitude;
-            const res = await profileService.fetchPlaceReverse(lat, lng, 'en');
-
+            const res = await profileService.fetchPlaceReverse(position.coords.latitude, position.coords.longitude, 'en');
+            if (!isCurrent()) return;
             if (res.success && hasResolvedLocation(res.data)) {
                 applyLocationDetails(res.data);
                 setLocationRecovery(null);
-                return;
+            } else {
+                setLocationRecovery(res.message === 'network_error' ? 'network_error'
+                    : res.status === 404 || res.message === 'invalid_json' ? 'service_unavailable' : 'resolve_failed');
             }
-
-            const recovery =
-                res.message === 'network_error'
-                    ? 'network_error'
-                    : res.status === 404 || res.message === 'invalid_json'
-                        ? 'service_unavailable'
-                        : 'resolve_failed';
-
-            setLocationRecovery(recovery);
         } catch {
-            setLocationRecovery('location_unavailable');
+            waitingForSettings.current = false;
+            if (isCurrent()) setLocationRecovery('location_unavailable');
         } finally {
-            setDetectingLocation(false);
-        }
-    };
-
-    const requestDeviceLocationServices = async () => {
-        if (Platform.OS !== 'android') {
-            await Linking.openSettings();
-            return;
-        }
-
-        try {
-            await Location.enableNetworkProviderAsync();
-            await detectCurrentLocation();
-        } catch {
-            // Declining the native prompt should leave the recovery state visible.
-        }
-    };
-
-    const openLocationSettings = async () => {
-        if (locationRecovery === 'services_disabled') {
-            await requestDeviceLocationServices();
-            return;
-        }
-
-        if (locationRecovery === 'permission_denied') {
-            try {
-                const permission = await Location.getForegroundPermissionsAsync();
-                if (permission.status !== Location.PermissionStatus.GRANTED && permission.canAskAgain) {
-                    const requested = await Location.requestForegroundPermissionsAsync();
-                    if (requested.status === Location.PermissionStatus.GRANTED) {
-                        await detectCurrentLocation();
-                    }
-                    return;
-                }
-
-                if (permission.status === Location.PermissionStatus.GRANTED) {
-                    await detectCurrentLocation();
-                    return;
-                }
-            } catch {
-                // App settings is the remaining route when Android blocks another prompt.
+            pending.current = false;
+            if (isCurrent()) setDetectingLocation(false);
+            if (focused.current && settingsRecheckQueued.current) {
+                settingsRecheckQueued.current = false;
+                recheckSettings.current();
+            } else if (focused.current && visit.current !== requestVisit) {
+                // A new visit waits for any old native request to settle before starting its own.
+                setDetectingLocation(false);
+                startOnFocus.current();
             }
         }
-
-        try {
-            await Linking.openSettings();
-        } catch {
-            toast.show(
-                t('common:location_permission_required', { defaultValue: 'Location permission is required to continue.' }),
-                'error',
-            );
-        }
     };
 
-    const retryLocationAccess = async () => {
-        if (locationRecovery === 'services_disabled') {
-            await requestDeviceLocationServices();
-            return;
-        }
-
-        if (locationRecovery === 'permission_denied') {
-            try {
-                const permission = await Location.getForegroundPermissionsAsync();
-                if (permission.status !== Location.PermissionStatus.GRANTED && permission.canAskAgain) {
-                    const requested = await Location.requestForegroundPermissionsAsync();
-                    if (requested.status === Location.PermissionStatus.GRANTED) {
-                        await detectCurrentLocation();
-                    }
-                    return;
-                }
-            } catch {
-                // The standard retry below preserves the current recovery state.
-            }
-        }
-
-        await detectCurrentLocation();
+    startOnFocus.current = () => {
+        const hasLocation = Boolean(placeId && city.trim() && /^[A-Z]{2}$/.test(countryCode)
+            && geo && Number.isFinite(geo.lat) && Number.isFinite(geo.lng));
+        if (!hasLocation) void detectCurrentLocation('auto');
     };
+
+    recheckSettings.current = () => { void detectCurrentLocation('auto'); };
+
+    useFocusEffect(useCallback(() => {
+        focused.current = true;
+        const currentVisit = ++visit.current;
+        let previousAppState = AppState.currentState;
+        const subscription = AppState.addEventListener('change', nextState => {
+            const returned = nextState === 'active' && previousAppState !== 'active';
+            previousAppState = nextState;
+            if (!returned || !waitingForSettings.current || !focused.current) return;
+            waitingForSettings.current = false;
+            if (pending.current) settingsRecheckQueued.current = true;
+            else recheckSettings.current();
+        });
+        setDetectingLocation(pending.current);
+        // Deferral avoids duplicate native prompts during effect replay.
+        void Promise.resolve().then(() => {
+            if (focused.current && visit.current === currentVisit) startOnFocus.current();
+        });
+        return () => {
+            focused.current = false;
+            visit.current++;
+            waitingForSettings.current = false;
+            settingsRecheckQueued.current = false;
+            subscription.remove();
+        };
+    }, []));
+
+    const recoveryActionLabel = locationRecovery === 'permission_denied'
+        ? permissionCanAskAgain ? t('allow_location') : t('open_settings')
+        : locationRecovery === 'services_disabled' ? t('enable_location') : t('btn_try_again');
+    const recoverLocation = () => detectCurrentLocation(
+        locationRecovery === 'permission_denied' ? 'settings' : 'retry',
+    );
 
     const recoveryMessage = locationRecovery
         ? t(
@@ -312,6 +320,9 @@ export default function Step8() {
 
     const handleSubmit = async () => {
         if (!validate()) return;
+        const session = useProfileSetupStore.getState();
+        if (session.saving) return;
+        session.setSaving(true);
         setLoading(true);
         try {
             const payload = {
@@ -330,6 +341,7 @@ export default function Step8() {
                 },
             };
             const res = await profileService.updateProfile(payload);
+            if (useProfileSetupStore.getState().sessionId !== session.sessionId) return;
             if (res.success) {
                 setProfileData(payload);
                 // Keep the cached /me user in sync so reload resumes correctly
@@ -341,6 +353,7 @@ export default function Step8() {
         } catch {
             toast.show(t('network_error', { defaultValue: 'Network error' }), 'error');
         } finally {
+            if (useProfileSetupStore.getState().sessionId === session.sessionId) session.setSaving(false);
             setLoading(false);
         }
     };
@@ -367,27 +380,16 @@ export default function Step8() {
                             icon={<MapPinOff size={scale(30)} color="#F34B6F" />}
                             title={t('location_title', { defaultValue: 'Current location' })}
                             description={recoveryMessage}
-                            actions={[
-                                ...(
-                                    locationRecovery === 'permission_denied' || locationRecovery === 'services_disabled'
-                                        ? [{
-                                            label: t('open_settings', { defaultValue: 'Open Settings' }),
-                                            onPress: openLocationSettings,
-                                        }]
-                                        : []
-                                ),
-                                {
-                                    label: t('btn_try_again', { defaultValue: 'Try Again' }),
-                                    onPress: retryLocationAccess,
-                                    variant: 'secondary' as const,
-                                    disabled: detectingLocation,
-                                    loading: detectingLocation,
-                                },
-                            ]}
+                            actions={[{
+                                label: recoveryActionLabel,
+                                onPress: recoverLocation,
+                                disabled: detectingLocation,
+                                loading: detectingLocation,
+                            }]}
                         />
                     ) : (
                         <Pressable
-                            onPress={detectCurrentLocation}
+                            onPress={() => void detectCurrentLocation('manual')}
                             disabled={detectingLocation}
                             style={[
                                 styles.locationButton,

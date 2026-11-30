@@ -1,20 +1,10 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { profileService } from './profileService';
 
-const LOCATION_VERIFICATION_TTL_MS = 15 * 60 * 1000;
-
-function verificationKey(userId: string) {
-    return `tn_explore_location_verified_at:${userId}`;
-}
-
+// Only a preload hint. The shared refresh flow enforces the server deadline.
 export async function hasRecentExploreLocationVerification(userId: string): Promise<boolean> {
     if (!userId) return false;
-    const verifiedAt = Number(
-        await AsyncStorage.getItem(verificationKey(userId)).catch(() => null),
-    );
-    return Number.isFinite(verifiedAt) && Date.now() - verifiedAt < LOCATION_VERIFICATION_TTL_MS;
-}
-
-export async function rememberExploreLocationVerification(userId: string): Promise<void> {
-    if (!userId) return;
-    await AsyncStorage.setItem(verificationKey(userId), String(Date.now())).catch(() => undefined);
+    try {
+        const result = await profileService.fetchLocationVerification();
+        return Boolean(result.success && result.data?.current_location?.place_id && result.data?.due === false);
+    } catch { return false; }
 }

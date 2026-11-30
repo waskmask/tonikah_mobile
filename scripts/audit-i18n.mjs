@@ -51,7 +51,7 @@ function recoverMojibake(value) {
   return candidate.includes("\uFFFD") ? value : candidate;
 }
 
-const namespaces = ["common", "chat", "countries", "nationalities", "designations", "ethnic_group", "ethnic_groups", "languages"];
+const namespaces = ["common", "chat", "countries", "nationalities", "designations", "ethnic_group", "languages"];
 const langs = fs.readdirSync(path.join(root, "locales")).filter((d) => fs.statSync(path.join(root, "locales", d)).isDirectory());
 
 const enByNs = {};

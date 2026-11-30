@@ -5,7 +5,7 @@ import { I18nManager } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
 // All namespaces used across the app
-const NAMESPACES = ["common", "chat", "countries", "nationalities", "designations", "ethnic_group", "ethnic_groups", "languages"] as const;
+const NAMESPACES = ["common", "chat", "countries", "nationalities", "designations", "ethnic_group", "languages"] as const;
 
 // Supported languages: ar, de, en, es, fr, id, it, pl, pt, ru, tr
 const RESOURCES = {
@@ -16,7 +16,6 @@ const RESOURCES = {
         nationalities: require("../locales/en/nationalities.json"),
         designations: require("../locales/en/designations.json"),
         ethnic_group: require("../locales/en/ethnic_group.json"),
-        ethnic_groups: require("../locales/en/ethnic_groups.json"),
         languages: require("../locales/en/languages.json"),
     },
     ar: {
@@ -26,7 +25,6 @@ const RESOURCES = {
         nationalities: require("../locales/ar/nationalities.json"),
         designations: require("../locales/ar/designations.json"),
         ethnic_group: require("../locales/ar/ethnic_group.json"),
-        ethnic_groups: require("../locales/ar/ethnic_groups.json"),
         languages: require("../locales/ar/languages.json"),
     },
     de: {
@@ -36,7 +34,6 @@ const RESOURCES = {
         nationalities: require("../locales/de/nationalities.json"),
         designations: require("../locales/de/designations.json"),
         ethnic_group: require("../locales/de/ethnic_group.json"),
-        ethnic_groups: require("../locales/de/ethnic_groups.json"),
         languages: require("../locales/de/languages.json"),
     },
     es: {
@@ -46,7 +43,6 @@ const RESOURCES = {
         nationalities: require("../locales/es/nationalities.json"),
         designations: require("../locales/es/designations.json"),
         ethnic_group: require("../locales/es/ethnic_group.json"),
-        ethnic_groups: require("../locales/es/ethnic_groups.json"),
         languages: require("../locales/es/languages.json"),
     },
     fr: {
@@ -56,7 +52,6 @@ const RESOURCES = {
         nationalities: require("../locales/fr/nationalities.json"),
         designations: require("../locales/fr/designations.json"),
         ethnic_group: require("../locales/fr/ethnic_group.json"),
-        ethnic_groups: require("../locales/fr/ethnic_groups.json"),
         languages: require("../locales/fr/languages.json"),
     },
     id: {
@@ -66,7 +61,6 @@ const RESOURCES = {
         nationalities: require("../locales/id/nationalities.json"),
         designations: require("../locales/id/designations.json"),
         ethnic_group: require("../locales/id/ethnic_group.json"),
-        ethnic_groups: require("../locales/id/ethnic_groups.json"),
         languages: require("../locales/id/languages.json"),
     },
     it: {
@@ -76,7 +70,6 @@ const RESOURCES = {
         nationalities: require("../locales/it/nationalities.json"),
         designations: require("../locales/it/designations.json"),
         ethnic_group: require("../locales/it/ethnic_group.json"),
-        ethnic_groups: require("../locales/it/ethnic_groups.json"),
         languages: require("../locales/it/languages.json"),
     },
     pl: {
@@ -86,7 +79,6 @@ const RESOURCES = {
         nationalities: require("../locales/pl/nationalities.json"),
         designations: require("../locales/pl/designations.json"),
         ethnic_group: require("../locales/pl/ethnic_group.json"),
-        ethnic_groups: require("../locales/pl/ethnic_groups.json"),
         languages: require("../locales/pl/languages.json"),
     },
     pt: {
@@ -96,7 +88,6 @@ const RESOURCES = {
         nationalities: require("../locales/pt/nationalities.json"),
         designations: require("../locales/pt/designations.json"),
         ethnic_group: require("../locales/pt/ethnic_group.json"),
-        ethnic_groups: require("../locales/pt/ethnic_groups.json"),
         languages: require("../locales/pt/languages.json"),
     },
     ru: {
@@ -106,7 +97,6 @@ const RESOURCES = {
         nationalities: require("../locales/ru/nationalities.json"),
         designations: require("../locales/ru/designations.json"),
         ethnic_group: require("../locales/ru/ethnic_group.json"),
-        ethnic_groups: require("../locales/ru/ethnic_groups.json"),
         languages: require("../locales/ru/languages.json"),
     },
     tr: {
@@ -116,7 +106,6 @@ const RESOURCES = {
         nationalities: require("../locales/tr/nationalities.json"),
         designations: require("../locales/tr/designations.json"),
         ethnic_group: require("../locales/tr/ethnic_group.json"),
-        ethnic_groups: require("../locales/tr/ethnic_groups.json"),
         languages: require("../locales/tr/languages.json"),
     },
 };

@@ -9,7 +9,7 @@ import { useHaptics } from '@/hooks/useHaptics';
 import { useLanguage } from '@/hooks/useLanguage';
 import { useColors } from '@/hooks/useColors';
 import { scale } from '@/hooks/useResponsive';
-import { displayText, profileListImage, t, translateCountry, translateNamespace } from '@/lib/profileDisplay';
+import { displayText, profileListImage, t, translateCountry, translateNamespace, translateNationality, translateDesignation } from '@/lib/profileDisplay';
 import { PROFILE_PLACEHOLDER_IMAGE } from '@/lib/profileAssets';
 import { flagEmoji } from '@/lib/exploreProfile';
 import { ProfileVerificationBadge } from '@/components/profile/ProfileVerificationBadge';
@@ -44,12 +44,10 @@ function collectPills(item: any) {
     const ethnicItems = Array.isArray(item.ethnic_group) ? item.ethnic_group : firstValue(item.ethnic_group) ? [firstValue(item.ethnic_group)] : [];
 
     nationalities.forEach((entry: any) => {
-        const label = displayText(entry);
-        pushUnique(pills, translateNamespace('nationalities', label));
+        pushUnique(pills, translateNationality(entry));
     });
 
-    const designation = displayText(item.designation);
-    pushUnique(pills, translateNamespace('designations', designation));
+    pushUnique(pills, translateDesignation(item.designation, item.gender ?? item.profile?.gender));
 
     ethnicItems.forEach((entry: any) => {
         const label = displayText(entry);
@@ -92,7 +90,8 @@ export function ProfileListCard({
         || '',
     );
     const name = item.profileName || item.username || t('not_set', 'Not set');
-    const imageKey = String(item.id || item._id || image || name);
+    // Reset native image state when the same profile loses or changes its photo.
+    const imageKey = JSON.stringify([String(item.id || item._id || name), image || null]);
     const age = item.age || item.profile?.age;
     const pills = collectPills(item);
     const actionColor = actionTone === 'danger' ? colors.brand.accent.error : actionTone === 'neutral' ? colors.chrome.header.icon : colors.chrome.primary;
@@ -113,6 +112,7 @@ export function ProfileListCard({
         >
             <View style={[styles.imageWrap, { backgroundColor: common.cardAlt }]}>
                 <Image
+                    key={imageKey}
                     source={image ? { uri: image } : PROFILE_PLACEHOLDER_IMAGE}
                     recyclingKey={imageKey}
                     style={StyleSheet.absoluteFill}
@@ -136,9 +136,9 @@ export function ProfileListCard({
                 )}
                 <ProfileVerificationBadge
                     profile={item}
-                    size={scale(14)}
-                    fillColor={common.inverseText}
-                    outlineColor="transparent"
+                    size={scale(24)}
+                    fillColor={colors.chrome.primary}
+                    outlineColor={common.inverseText}
                     style={[styles.verifiedBadge, { left: isRTL ? scale(8) : undefined, right: isRTL ? undefined : scale(8) }]}
                 />
                 {showOverlayAction ? (
@@ -276,12 +276,6 @@ const styles = StyleSheet.create({
     verifiedBadge: {
         position: 'absolute',
         top: scale(8),
-        width: scale(24),
-        height: scale(24),
-        borderRadius: scale(12),
-        backgroundColor: 'rgba(5,150,105,0.88)',
-        alignItems: 'center',
-        justifyContent: 'center',
     },
     overlayIconAction: {
         position: 'absolute',

@@ -1,6 +1,6 @@
-import { useSettingsBottomPadding } from '@/components/settings/useSettingsBottomPadding';
 import React, { useCallback, useEffect, useState } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { Platform, ScrollView } from 'react-native';
+import { SafeAreaView } from 'react-native-screens/experimental';
 import { router, useFocusEffect, useIsFocused } from 'expo-router';
 import { ShieldCheck, UserRound, FileLock2 } from '@/components/ui/icons/PhosphorCompat';
 import { EmailVerificationModal } from '@/components/app/EmailVerificationModal';
@@ -24,7 +24,8 @@ import {
 export default function SettingsScreen() {
     const { user, refreshUser, setUser } = useAuthStore();
     const colors = useColors();
-    const bottomPadding = useSettingsBottomPadding();
+    // Appearance already has scale(16) below its last control. Total gap: 30pt.
+    const bottomPadding = Math.max(0, 30 - scale(16));
     const iconColor = colors.chrome.common.textStrong;
     const emailVerified = Boolean(user?.email_verified ?? user?.emailVerified);
     const [verificationBannerVisible, setVerificationBannerVisible] = useState(true);
@@ -34,9 +35,9 @@ export default function SettingsScreen() {
     );
     const emailNotVerifiedDesc = t(
         'email_not_verified_desc',
-        'Please verify your email within {time} to keep your account active and receive important updates.',
-        { time: '7 days' }
-    ).replaceAll('{time}', '7 days').replaceAll('{{time}}', '7 days');
+        'Please verify your email within {{time}} to keep your account active and receive important updates.',
+        { time: t('email_verification_time_limit', '7 days') }
+    );
 
     useFocusEffect(
         useCallback(() => {
@@ -63,7 +64,7 @@ export default function SettingsScreen() {
     }, []);
 
     return (
-        <View style={{ flex: 1, backgroundColor: colors.brand.bg.surface }}>
+        <SafeAreaView edges={{ bottom: Platform.OS === 'ios' }} style={{ flex: 1, backgroundColor: colors.brand.bg.surface }}>
             <AppBackTitleBar title={t('settings', 'Settings')} fallbackHref="/profile" showMenu />
             <EmailVerificationModal
                 visible={isFocused && !emailVerified && verificationBannerVisible}
@@ -75,8 +76,20 @@ export default function SettingsScreen() {
             <ScrollView
                 style={{ flex: 1 }}
                 contentContainerStyle={{ paddingTop: 0, paddingBottom: bottomPadding }}
+                contentInsetAdjustmentBehavior="never"
                 showsVerticalScrollIndicator={false}
             >
+                {!heardAboutUsAnswered ? (
+                    <HeardAboutUsSettingsPrompt
+                        onAnswered={() => {
+                            setHeardAboutUsAnswered(true);
+                            if (user) {
+                                setUser({ ...user, heard_about_us_answered: true });
+                            }
+                        }}
+                    />
+                ) : null}
+
                 <SettingsFieldSection>
                     <SettingsNavRow
                         icon={<UserRound size={scale(19)} color={iconColor} />}
@@ -109,27 +122,10 @@ export default function SettingsScreen() {
 
                 <NotificationAppearanceSettings />
 
-                {!heardAboutUsAnswered ? (
-                    <View style={styles.promptWrap}>
-                        <HeardAboutUsSettingsPrompt
-                            onAnswered={() => {
-                                setHeardAboutUsAnswered(true);
-                                if (user) {
-                                    setUser({ ...user, heard_about_us_answered: true });
-                                }
-                            }}
-                        />
-                    </View>
-                ) : null}
+
 
             </ScrollView>
-        </View>
+        </SafeAreaView>
     );
 }
 
-const styles = StyleSheet.create({
-    promptWrap: {
-        marginBottom: scale(14),
-        paddingHorizontal: scale(14),
-    },
-});

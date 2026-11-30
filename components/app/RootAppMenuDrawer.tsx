@@ -30,6 +30,9 @@ export function RootAppMenuDrawer({ children }: { children: React.ReactNode }) {
     const mounted = useRef(true);
     const [isNavigating, setIsNavigating] = useState(false);
     const [isOpen, setIsOpen] = useState(false);
+    // iOS must finish dismissing before navigation. Keep the fade's visual
+    // content until onDismiss, but disable its touch/accessibility surface.
+    const [isPresented, setIsPresented] = useState(false);
     const { width } = useWindowDimensions();
     const { isRTL, currentLanguage, t } = useLanguage();
     const { isDark } = useTheme();
@@ -48,6 +51,7 @@ export function RootAppMenuDrawer({ children }: { children: React.ReactNode }) {
         markInteraction('drawer');
         requestedOpen.current = true;
         drawerVisible.current = true;
+        setIsPresented(true);
         setIsOpen(true);
     }, []);
     const closeMenu = useCallback(() => {
@@ -76,6 +80,7 @@ export function RootAppMenuDrawer({ children }: { children: React.ReactNode }) {
     const handleClosed = useCallback(() => {
         if (!mounted.current || requestedOpen.current) return;
         drawerVisible.current = false;
+        setIsPresented(false);
         const pending = pendingAction.current;
         pendingAction.current = null;
         setIsNavigating(false);
@@ -150,10 +155,10 @@ export function RootAppMenuDrawer({ children }: { children: React.ReactNode }) {
                 onDismiss={handleClosed}
                 onShow={handleShown}
             >
-                {isOpen && (
+                {(isOpen || (Platform.OS === 'ios' && isPresented)) && (
                     <GestureHandlerRootView style={styles.root}>
                         <SafeAreaProvider>
-                            <View style={styles.root}>
+                            <View style={styles.root} pointerEvents={isOpen ? 'auto' : 'none'} accessibilityElementsHidden={!isOpen} importantForAccessibility={isOpen ? 'auto' : 'no-hide-descendants'}>
                                 <Pressable
                                     accessibilityRole="button"
                                     accessibilityLabel={String(t('close_menu', 'Close menu'))}

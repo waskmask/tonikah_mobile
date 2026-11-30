@@ -308,6 +308,10 @@ export default function RootLayout() {
                     <Stack.Screen name="(auth)" options={{ animation: "fade", gestureEnabled: false }} />
                     <Stack.Screen name="(profile-setup)" options={{ animation: "fade", gestureEnabled: false }} />
                     <Stack.Screen name="(tabs)" options={{ animation: "none", gestureEnabled: false }} />
+                    {/* Horizontal range sliders must not start iOS swipe-back. */}
+                    <Stack.Screen name="partner-preference" options={{ gestureEnabled: false, fullScreenGestureEnabled: false }} />
+                    {/* Keep edge navigation separate from message-bubble swipe-to-reply. */}
+                    <Stack.Screen name="conversation/[id]" options={{ fullScreenGestureEnabled: false }} />
                 </Stack>
                 <StartupNavigatorMarker />
                 </RootAppMenuDrawer>

@@ -1,5 +1,19 @@
 import i18n from '@/lib/i18n';
 import { decodeHtmlEntities } from '@/lib/profileValidation';
+import { resolveNationalityLabel } from './nationalityLabels';
+import { resolveDesignationLabel } from './designationLabels';
+
+export function translateNationality(value: unknown) {
+    return resolveNationalityLabel(value, (key) => {
+        if (!i18n.exists(key, { ns: 'nationalities' })) return undefined;
+        const label = i18n.t(key, { ns: 'nationalities' });
+        return typeof label === 'string' ? label : undefined;
+    }, i18n.language, (key) => {
+        if (!i18n.exists(key, { ns: 'countries' })) return undefined;
+        const label = i18n.t(key, { ns: 'countries' });
+        return typeof label === 'string' ? label : undefined;
+    });
+}
 
 export function t(key: string, fallback?: string, options?: Record<string, any>) {
     const value = i18n.t(key, { defaultValue: fallback || key, ...options });
@@ -15,6 +29,15 @@ export function toKey(value: string) {
         .replace(/^_+|_+$/g, '');
 }
 
+/** Display only: resolve original API labels without passing through common translations. */
+export function translateDesignation(value: unknown, gender?: unknown): string {
+    const locale = (i18n.resolvedLanguage || i18n.language || 'en').split(/[-_]/)[0];
+    return resolveDesignationLabel(value, gender, key => {
+        const label = i18n.getResource(locale, 'designations', key);
+        return typeof label === 'string' ? label : undefined;
+    });
+}
+
 export function displayText(value?: any) {
     const raw = String(
         typeof value === 'object' && value !== null
@@ -28,6 +51,10 @@ export function displayText(value?: any) {
 }
 
 export function titleCase(value: string) {
+    const locale = i18n.resolvedLanguage || i18n.language || 'en';
+    if (locale.split(/[-_]/)[0].toLowerCase() !== 'en') {
+        return String(value || '').replace(/_/g, ' ').trim();
+    }
     return String(value || '')
         .replace(/_/g, ' ')
         .split(/\s+/)

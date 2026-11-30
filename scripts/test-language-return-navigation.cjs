@@ -115,6 +115,7 @@ function setup({ params = {}, pathname = '/language', currentLanguage = 'en', ro
             },
         };
         if (name === 'react-native') return {
+            Platform: { OS: 'ios' },
             ...Object.fromEntries(['View', 'Pressable', 'ActivityIndicator', 'ScrollView'].map(value => [value, value])),
             StyleSheet: { create: value => value, hairlineWidth: 1,
                 absoluteFill: { position: 'absolute', top: 0, bottom: 0, left: 0, right: 0 } },
@@ -142,7 +143,7 @@ function setup({ params = {}, pathname = '/language', currentLanguage = 'en', ro
         if (name === '@/hooks/useWebFeedback') return { useWebFeedback: () => () => {} };
         if (name === '@/store/authStore') return { useAuthStore: () => ({ logout: () => {}, isLoading: false }) };
         if (name === '@/constants/typography') return { fontFamilyForText: () => 'existing-font' };
-        if (name === '@/constants/uiTokens') return { NavigationTypeTokens: { drawerTitle: {}, drawerLabel: {} } };
+        if (name === '@/constants/uiTokens') return { HeaderTokens: { minHeight: 48, paddingHorizontal: 14 }, NavigationTypeTokens: { drawerTitle: {}, drawerLabel: {} } };
         if (name === '@/constants/releaseFeatures') return { MEMBERSHIP_PURCHASES_ENABLED: false };
         if (name === '@/components/app/RootAppMenuDrawer') return { useRootAppMenu: () => rootMenu ? { closeMenu, openMenu: () => {} } : null };
         if (name === '@/components/settings/SettingsRows') return { SettingsNavRow: 'SettingsNavRow' };
@@ -495,6 +496,7 @@ function setupNativeTabs(os) {
         }) };
         if (name === '@/hooks/useColors') return { useColors: () => ({ chrome: { tabBar: {}, common: {}, badge: {} } }) };
         if (name === '@/hooks/usePeriodicLocationRefresh') return { usePeriodicLocationRefresh: () => {} };
+        if (name === '@/hooks/useProfileTabPress') return { useProfileTabPress: () => () => {} };
         if (name === '@/hooks/useChatSocket') return { useChatSocket: () => {} };
         if (name === '@/store/authStore') return { useAuthStore: selector => selector({ user: null, patchUserProfile: () => {} }) };
         if (name === '@/constants/typography') return { Typography: { font: { body: { medium: 'body-medium', bold: 'body-bold' }, arabic: { semi: 'arabic-semi', bold: 'arabic-bold' } } } };

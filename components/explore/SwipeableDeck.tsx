@@ -1,5 +1,5 @@
 import React, { forwardRef, useLayoutEffect, useImperativeHandle, useRef } from 'react';
-import { Dimensions, StyleSheet, View } from 'react-native';
+import { Dimensions, StyleSheet } from 'react-native';
 import Animated, {
     cancelAnimation,
     Easing,
@@ -46,6 +46,9 @@ const RESTORE_X = SCREEN_WIDTH * 1.05;
 const FLY_DURATION = 235;
 const BADGE_DURATION = 200;
 const MAX_ROTATION_DEG = 10;
+const UPWARD_OPEN_DISTANCE = 36;
+// Rollback: set false to restore the previous sideways X-button transition.
+const VERTICAL_SKIP_ENABLED = true;
 const RESTORE_SPRING = {
     damping: 30,
     stiffness: 260,
@@ -77,6 +80,12 @@ export const SwipeableDeck = forwardRef<SwipeableDeckHandle, Props>(function Swi
     const promotedKey = useSharedValue('');
     const badgeDirection = useSharedValue<SwipeDirection | ''>('');
     const badgeProgress = useSharedValue(0);
+    const deckHeight = useSharedValue(0);
+    const verticalSkip = useSharedValue(false);
+    const skipProgress = useSharedValue(0);
+    const clipStyle = useAnimatedStyle(() => ({
+        overflow: verticalSkip.value ? 'hidden' as const : 'visible' as const,
+    }));
 
     const finishSwipe = (direction: SwipeDirection, swipedKey: string) => {
         if (currentKeyRef.current !== swipedKey || pendingSwipeRef.current !== swipedKey) return;
@@ -93,8 +102,11 @@ export const SwipeableDeck = forwardRef<SwipeableDeckHandle, Props>(function Swi
         pendingSwipeRef.current = currentKey;
         badgeDirection.value = direction;
         badgeProgress.value = 0;
+        verticalSkip.value = VERTICAL_SKIP_ENABLED && direction === 'left' && deckHeight.value > 0;
+        skipProgress.value = 0;
         if (reduceMotion) {
-            translateX.value = direction === 'right' ? FLY_X : -FLY_X;
+            if (verticalSkip.value) skipProgress.value = 1;
+            else translateX.value = direction === 'right' ? FLY_X : -FLY_X;
             finishSwipe(direction, currentKey);
             return;
         }
@@ -103,6 +115,12 @@ export const SwipeableDeck = forwardRef<SwipeableDeckHandle, Props>(function Swi
         const startExit = () => {
             'worklet';
             if (motionOwner.value !== currentKey || badgeDirection.value !== direction) return;
+            if (verticalSkip.value) {
+                skipProgress.value = withTiming(1, { duration, easing: Easing.out(Easing.cubic) }, (finished) => {
+                    if (finished) runOnJS(finishSwipe)(direction, currentKey);
+                });
+                return;
+            }
             translateX.value = withTiming(
                 direction === 'right' ? FLY_X : -FLY_X,
                 { duration, easing: Easing.out(Easing.cubic) },
@@ -129,7 +147,8 @@ export const SwipeableDeck = forwardRef<SwipeableDeckHandle, Props>(function Swi
         cancelAnimation(translateX);
         cancelAnimation(translateY);
         cancelAnimation(badgeProgress);
-    }, [badgeProgress, translateX, translateY]);
+        cancelAnimation(skipProgress);
+    }, [badgeProgress, translateX, translateY, skipProgress]);
 
     useLayoutEffect(() => {
         const direction = restoreDirectionRef.current;
@@ -142,6 +161,9 @@ export const SwipeableDeck = forwardRef<SwipeableDeckHandle, Props>(function Swi
             cancelAnimation(translateX);
             cancelAnimation(translateY);
             cancelAnimation(badgeProgress);
+            cancelAnimation(skipProgress);
+            verticalSkip.value = false;
+            skipProgress.value = 0;
             badgeDirection.value = '';
             badgeProgress.value = 0;
             translateX.value = direction ? (direction === 'right' ? RESTORE_X : -RESTORE_X) : 0;
@@ -183,7 +205,9 @@ export const SwipeableDeck = forwardRef<SwipeableDeckHandle, Props>(function Swi
     if (!current) return null;
 
     return (
-        <View style={styles.root}>
+        <Animated.View style={[styles.root, clipStyle]} onLayout={(event) => {
+            deckHeight.value = event.nativeEvent.layout.height;
+        }}>
             {profiles.slice(0, 2).map((profile, index) => (
                 <DeckLayer
                     key={profileId(profile) || `card-${index}`}
@@ -198,14 +222,17 @@ export const SwipeableDeck = forwardRef<SwipeableDeckHandle, Props>(function Swi
                     rotationMultiplier={rotationMultiplier}
                     badgeDirection={badgeDirection}
                     badgeProgress={badgeProgress}
+                    deckHeight={deckHeight}
+                    verticalSkip={verticalSkip}
+                    skipProgress={skipProgress}
                     viewerLat={viewerLat}
                     viewerLng={viewerLng}
                     onPress={() => {
-                        if (!animatingRef.current) onPressCard();
+                        if (!animatingRef.current && currentKeyRef.current === currentKey) onPressCard();
                     }}
                 />
             ))}
-        </View>
+        </Animated.View>
     );
 });
 
@@ -221,6 +248,9 @@ type DeckLayerProps = {
     rotationMultiplier: SharedValue<number>;
     badgeDirection: SharedValue<SwipeDirection | ''>;
     badgeProgress: SharedValue<number>;
+    deckHeight: SharedValue<number>;
+    verticalSkip: SharedValue<boolean>;
+    skipProgress: SharedValue<number>;
     viewerLat?: number | null;
     viewerLng?: number | null;
     onPress: () => void;
@@ -228,10 +258,11 @@ type DeckLayerProps = {
 
 function DeckLayer({
     profile, cardKey, frontKey, isTop, motionOwner, promotedKey,
-    translateX, translateY, rotationMultiplier, badgeDirection, badgeProgress, viewerLat, viewerLng, onPress,
+    translateX, translateY, rotationMultiplier, badgeDirection, badgeProgress, deckHeight, verticalSkip, skipProgress, viewerLat, viewerLng, onPress,
 }: DeckLayerProps) {
     const colors = useColors();
     const touchStart = useRef({ x: 0, y: 0 });
+    const dragActive = useRef(false);
     const viewBadgeStyle = useAnimatedStyle(() => ({
         opacity: isTop && motionOwner.value === cardKey && badgeDirection.value === 'right'
             ? interpolate(translateX.value, [0, SWIPE_THRESHOLD], [0, 1], Extrapolation.CLAMP) : 0,
@@ -242,18 +273,20 @@ function DeckLayer({
     }));
     const layerStyle = useAnimatedStyle(() => {
         const ownsMotion = isTop && motionOwner.value === cardKey;
+        const vertical = verticalSkip.value && motionOwner.value === frontKey;
+        const incomingOffset = promotedKey.value === cardKey ? 0 : (1 - skipProgress.value) * deckHeight.value;
         const progress = motionOwner.value === frontKey
             ? Math.min(Math.abs(translateX.value) / SWIPE_THRESHOLD, 1) : 0;
         return {
             transform: [
-                { translateX: ownsMotion ? translateX.value : 0 },
-                { translateY: ownsMotion ? translateY.value : 0 },
-                { rotate: `${ownsMotion ? interpolate(
+                { translateX: !vertical && ownsMotion ? translateX.value : 0 },
+                { translateY: vertical ? (isTop ? -skipProgress.value * deckHeight.value : incomingOffset) : ownsMotion ? translateY.value : 0 },
+                { rotate: `${!vertical && ownsMotion ? interpolate(
                     translateX.value * rotationMultiplier.value,
                     [-SCREEN_WIDTH, 0, SCREEN_WIDTH],
                     [-MAX_ROTATION_DEG, 0, MAX_ROTATION_DEG],
                 ) : 0}deg` },
-                { scale: isTop || promotedKey.value === cardKey ? 1 : 0.95 + 0.05 * progress },
+                { scale: vertical || isTop || promotedKey.value === cardKey ? 1 : 0.95 + 0.05 * progress },
             ],
         };
     });
@@ -263,6 +296,7 @@ function DeckLayer({
             pointerEvents={isTop ? 'auto' : 'none'}
             style={[StyleSheet.absoluteFill, { zIndex: isTop ? 1 : 0 }, layerStyle]}
             onStartShouldSetResponderCapture={(event) => {
+                dragActive.current = false;
                 touchStart.current = { x: event.nativeEvent.pageX, y: event.nativeEvent.pageY };
                 return false;
             }}
@@ -270,6 +304,16 @@ function DeckLayer({
                 // Cancel the nested card press after a drag, without moving the deck.
                 return Math.hypot(event.nativeEvent.pageX - touchStart.current.x,
                     event.nativeEvent.pageY - touchStart.current.y) > 8;
+            }}
+            onResponderGrant={() => { dragActive.current = true; }}
+            onResponderTerminate={() => { dragActive.current = false; }}
+            onResponderRelease={(event) => {
+                if (!dragActive.current) return;
+                dragActive.current = false;
+                const dx = event.nativeEvent.pageX - touchStart.current.x;
+                const dy = event.nativeEvent.pageY - touchStart.current.y;
+                // Reuse profile opening and its gates; never invoke Save/Skip.
+                if (isTop && dy < -UPWARD_OPEN_DISTANCE && -dy > Math.abs(dx) * 1.2) onPress();
             }}
         >
             <ExploreDeckCard profile={profile} viewerLat={viewerLat} viewerLng={viewerLng} onPress={onPress} />

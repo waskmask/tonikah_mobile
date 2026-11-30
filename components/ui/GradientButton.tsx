@@ -13,7 +13,7 @@ import Animated, { useSharedValue, useAnimatedStyle, withSpring } from "react-na
 interface GradientButtonProps {
     title: string;
     onPress: () => void;
-    variant?: "primary" | "dark" | "outline";
+    variant?: "primary" | "dark" | "outline" | "contrast";
     disabled?: boolean;
     loading?: boolean;
     showChevron?: boolean;
@@ -56,14 +56,18 @@ export const GradientButton: React.FC<GradientButtonProps> = ({
     const resolvedHeight = height ?? (size === "compact" ? 40 : variant === "outline" ? 48 : 50);
     const resolvedTextSize = textSize ?? (size === "compact" ? 14 : undefined);
     const resolvedHitSlop = hitSlop ?? (size === "compact" ? scale(4) : undefined);
-    const foregroundColor = variant === 'outline'
+    const foregroundColor = variant === 'contrast'
+        ? palette.brand.bg.surface
+        : variant === 'outline'
         ? palette.chrome.primary
         : variant === 'primary'
             ? palette.chrome.common.inverseText
             : palette.brand.text.heading;
 
     const gradientColors =
-        variant === "outline"
+        variant === "contrast"
+            ? ([palette.brand.text.heading, palette.brand.text.heading] as [string, string])
+            : variant === "outline"
             ? (["transparent", "transparent"] as [string, string])
             : variant === "primary"
                 ? ([palette.brand.gradient.start, palette.brand.gradient.end] as [string, string])

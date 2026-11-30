@@ -106,4 +106,9 @@ export const authService = {
         heard_about_us_other?: string;
     }): Promise<AuthResponse & { heard_about_us_answered?: boolean }> =>
         api.patch('/app-user/heard-about-us', data),
+
+    dismissHeardAboutUs: (): Promise<AuthResponse & {
+        heard_about_us_answered?: boolean;
+        heard_about_us_dismissed_at?: string | null;
+    }> => api.patch('/app-user/heard-about-us', { dismiss: true }),
 };

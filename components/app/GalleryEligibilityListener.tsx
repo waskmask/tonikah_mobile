@@ -15,11 +15,13 @@ import { useLanguage } from '@/hooks/useLanguage';
 import { galleryService, GalleryResponse } from '@/lib/galleryService';
 import { t } from '@/lib/profileDisplay';
 import { queryKeys } from '@/lib/queryKeys';
+import { canFetchOwnGallery } from '@/lib/galleryEligibility';
 import { useAuthStore } from '@/store/authStore';
 
 export function GalleryEligibilityListener() {
     const queryClient = useQueryClient();
     const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
+    const galleryEnabled = useAuthStore(canFetchOwnGallery);
     const { currentLanguage } = useLanguage();
     const shouldProcessEvent = useGalleryModerationEventGuard();
     const notifiedStatusesRef = useRef<Map<string, { status: string; updatedAt: number }>>(new Map());
@@ -31,7 +33,7 @@ export function GalleryEligibilityListener() {
     const galleryQuery = useQuery<GalleryResponse>({
         queryKey: queryKeys.gallery.me,
         queryFn: galleryService.fetchMe,
-        enabled: isAuthenticated,
+        enabled: galleryEnabled,
         staleTime: 15_000,
         refetchInterval: (query) =>
             query.state.data?.gallery?.some((item) =>
@@ -64,6 +66,7 @@ export function GalleryEligibilityListener() {
     const { connected } = useChatSocket({
         enabled: isAuthenticated,
         onGalleryModerationUpdated: (update) => {
+            if (!galleryEnabled) return;
             if (!shouldProcessEvent(update)) return;
             notifyOnce(update);
             queryClient.setQueryData<GalleryResponse>(queryKeys.gallery.me, (current) =>
@@ -77,13 +80,15 @@ export function GalleryEligibilityListener() {
     });
 
     useEffect(() => {
-        if (!isAuthenticated) {
+        if (!galleryEnabled) {
             notifiedStatusesRef.current.clear();
             previousStatusesRef.current = null;
             queryClient.removeQueries({ queryKey: queryKeys.gallery.me });
-            queryClient.removeQueries({
-                queryKey: CURRENT_USER_STATUS_QUERY_KEY,
-            });
+            if (!isAuthenticated) {
+                queryClient.removeQueries({
+                    queryKey: CURRENT_USER_STATUS_QUERY_KEY,
+                });
+            }
             return;
         }
         if (connected) {
@@ -92,14 +97,15 @@ export function GalleryEligibilityListener() {
                 queryKey: CURRENT_USER_STATUS_QUERY_KEY,
             });
         }
-    }, [connected, isAuthenticated, queryClient]);
+    }, [connected, galleryEnabled, isAuthenticated, queryClient]);
 
     useGalleryModerationReconciliation(
         () => queryClient.invalidateQueries({ queryKey: queryKeys.gallery.me }),
-        isAuthenticated,
+        galleryEnabled,
     );
 
     useEffect(() => {
+        if (!galleryEnabled) return;
         const currentStatuses = new Map<string, string>();
         for (const item of galleryQuery.data?.gallery || []) {
             const status = item.moderationMeta?.status;
@@ -116,7 +122,7 @@ export function GalleryEligibilityListener() {
                 notifyOnce({ imageUuid, status });
             }
         }
-    }, [galleryQuery.data, notifyOnce]);
+    }, [galleryEnabled, galleryQuery.data, notifyOnce]);
 
     return null;
 }

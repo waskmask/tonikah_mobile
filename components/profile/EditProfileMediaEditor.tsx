@@ -174,6 +174,7 @@ export function ProfileMediaEditor({
     const applyGalleryResponse = useCallback((res: GalleryResponse) => {
         if (res.success) {
             const nextGallery = normalizeGallery(res.gallery || []);
+            if (__DEV__) console.info('[Media refresh] owner-gallery-applied', { count: nextGallery.length });
             // Male accounts and galleries without an approved photo are always public.
             const nextPrivacy: GalleryPrivacy =
                 canUsePrivateGallery && hasQualifiedGalleryImage(nextGallery) && res.privacy === 'private'
@@ -314,7 +315,7 @@ export function ProfileMediaEditor({
                 2500,
             );
         } catch (error: any) {
-            const message = t(error?.message || 'gallery_upload_error', 'Could not upload photo.');
+            const message = apiMessage(typeof error?.message === 'string' ? error.message : undefined, 'gallery_upload_error');
             setCropError(message);
             showToast(message, 'error');
         } finally {
@@ -810,7 +811,7 @@ export function ProfileMediaEditor({
                 }}
                 onUpload={uploadCroppedImage}
                 onError={(message) => {
-                    const errorMessage = t(message || 'gallery_upload_error', 'Could not prepare photo.');
+                    const errorMessage = apiMessage(typeof message === 'string' ? message : undefined);
                     setCropError(errorMessage);
                     showToast(errorMessage, 'error');
                 }}

@@ -341,21 +341,40 @@ for (const isDark of [false, true]) {
     });
 }
 
-test('iOS DOB clamps native values and ignores invalid picker events', () => {
+test('iOS DOB constrains display but refuses to confirm corrected or invalid dates', () => {
+    const confirmed = [];
+    let closes = 0;
+    let invalid = 0;
     const minDate = new Date(1940, 0, 1);
     const maxDate = new Date(2008, 9, 17);
     const f = setup('components/ui/DateWheelSheet.tsx', 'DateWheelSheet', {
         visible: true, value: new Date(2030, 0, 1), minDate, maxDate, title: 'Birthday',
-        onClose() {}, onConfirm() {},
+        onClose() { closes++; }, onConfirm(date) { confirmed.push(date); },
+        onInvalidDate() { invalid++; },
     }, { platform: 'ios' });
     const picker = () => f.find('DateTimePicker').props;
     assert.equal(picker().value.getTime(), maxDate.getTime());
+    f.find('GradientButton').props.onPress();
+    assert.equal(invalid, 1);
+    picker().onValueChange({}, new Date(2010, 0, 1)); f.render();
+    f.find('GradientButton').props.onPress();
+    assert.equal(invalid, 2);
+    assert.equal(confirmed.length, 0);
+    assert.equal(closes, 0);
     picker().onValueChange({}, new Date(1900, 0, 1)); f.render();
     assert.equal(picker().value.getTime(), minDate.getTime());
     picker().onValueChange({}, new Date(NaN)); f.render();
     assert.equal(picker().value.getTime(), minDate.getTime());
     f.render({ minDate: new Date(minDate), maxDate: new Date(maxDate) });
     assert.equal(picker().value.getTime(), minDate.getTime(), 'Equivalent range objects do not reset the draft');
+    f.find('GradientButton').props.onPress();
+    assert.equal(invalid, 3);
+    assert.equal(confirmed.length, 0);
+    picker().onValueChange({}, maxDate); f.render();
+    f.find('GradientButton').props.onPress();
+    assert.equal(confirmed.length, 1);
+    assert.equal(confirmed[0].getTime(), maxDate.getTime());
+    assert.equal(closes, 1);
 });
 
 test('step1 uses root nationality/grew_up_in placeholder translations present in all 11 locales', () => {

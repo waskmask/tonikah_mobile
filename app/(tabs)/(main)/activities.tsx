@@ -8,11 +8,10 @@ import { ProfileListCard } from '@/components/app/ProfileListCard';
 import { TabTitleBar } from '@/components/app/TabTitleBar';
 import { UserProfileSheet } from '@/components/profile/UserProfileSheet';
 import { usersService } from '@/lib/usersService';
-import { apiMessage, t } from '@/lib/profileDisplay';
+import { apiMessage, profileListImage, t } from '@/lib/profileDisplay';
 import { useColors } from '@/hooks/useColors';
 import { scale } from '@/hooks/useResponsive';
 import { useToast } from '@/hooks/useToast';
-import { useDeliberateRefresh } from '@/hooks/useDeliberateRefresh';
 import { queryClient } from '@/lib/queryClient';
 import { queryKeys } from '@/lib/queryKeys';
 
@@ -76,7 +75,22 @@ export default function ActivitiesScreen() {
                     ? await usersService.visitors({ limit: 30, cursor })
                     : await usersService.visited({ limit: 30, cursor });
             if (activeModeRef.current !== mode) return false;
+            if (__DEV__) console.info('[Media refresh] activities-response', {
+                mode, append, success: res.success, count: res.items?.length || 0,
+                imagePresentByRow: (res.items || []).map((item) => Boolean(profileListImage(item))),
+            });
             if (res.success) {
+                // List and detail responses have separate caches. A refreshed card
+                // must not reopen a 15-minute-old gallery after a remote deletion.
+                if (!append) {
+                    for (const item of res.items || []) {
+                        const id = item.id || item._id;
+                        if (id) queryClient.removeQueries({
+                            queryKey: queryKeys.profile.detail(String(id)),
+                            exact: true,
+                        });
+                    }
+                }
                 setLoadError('');
                 const responseCursor = res.nextCursor || null;
                 setItems((current) => {
@@ -168,6 +182,7 @@ export default function ActivitiesScreen() {
     const refresh = useCallback(async () => {
         if (refreshingRef.current) return;
         refreshingRef.current = true;
+        if (__DEV__) console.info('[Media refresh] activities-pull-start', { mode });
         setRefreshing(true);
         try {
             await load(null, false);
@@ -175,8 +190,7 @@ export default function ActivitiesScreen() {
             refreshingRef.current = false;
             setRefreshing(false);
         }
-    }, [load]);
-    const refreshGesture = useDeliberateRefresh(refresh, !refreshing);
+    }, [load, mode]);
 
     const loadMore = async () => {
         if (loading || refreshing || loadingMore || !hasMore || !nextCursor) return;
@@ -282,16 +296,10 @@ export default function ActivitiesScreen() {
                             columnWrapperStyle={{ gap: scale(10) }}
                             contentContainerStyle={{ paddingHorizontal: scale(14), paddingTop: scale(6), paddingBottom: scale(110), flexGrow: 1 }}
                             alwaysBounceVertical
-                            onScroll={refreshGesture.onScroll}
-                            onTouchStart={refreshGesture.onTouchStart}
-                            onTouchMove={refreshGesture.onTouchMove}
-                            onTouchEnd={refreshGesture.onTouchEnd}
-                            onTouchCancel={refreshGesture.onTouchCancel}
-                            scrollEventThrottle={16}
                             refreshControl={(
                                 <RefreshControl
                                     refreshing={refreshing}
-                                    onRefresh={refreshGesture.guardedRefresh}
+                                    onRefresh={refresh}
                                     tintColor={primary}
                                     colors={[primary]}
                                     progressBackgroundColor={colors.chrome.header.background}
@@ -348,7 +356,12 @@ export default function ActivitiesScreen() {
                 visible={Boolean(selectedProfile)}
                 userId={String(selectedProfile?.id || selectedProfile?._id || '')}
                 initialProfile={selectedProfile}
-                onClose={() => setSelectedProfile(null)}
+                onClose={() => {
+                    setSelectedProfile(null);
+                    // Detail and list media have different privacy rules. Fetch
+                    // current card thumbnails instead of copying detail photos.
+                    void refresh();
+                }}
                 onBlocked={(id) => {
                     setSelectedProfile(null);
                     setItems((current) => {

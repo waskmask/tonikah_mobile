@@ -6,7 +6,7 @@ const ts = require('typescript');
 
 // Exercise the component's real handlers with deterministic animation/commit
 // boundaries. Native image continuity still requires device verification.
-function fixture(reducedMotion = false) {
+function fixture(reducedMotion = false, verticalSkipEnabled = true) {
     const slots = [];
     let cursor = 0;
     let effects = [];
@@ -81,7 +81,8 @@ function fixture(reducedMotion = false) {
         '@/hooks/useReducedMotion': { useReducedMotion: () => reducedMotion },
         '@/lib/exploreProfile': { profileId: (profile) => profile.id },
     };
-    const source = fs.readFileSync(path.join(__dirname, '../components/explore/SwipeableDeck.tsx'), 'utf8');
+    const source = fs.readFileSync(path.join(__dirname, '../components/explore/SwipeableDeck.tsx'), 'utf8')
+        .replace(/const VERTICAL_SKIP_ENABLED = (true|false);/, `const VERTICAL_SKIP_ENABLED = ${verticalSkipEnabled};`);
     const compiled = ts.transpileModule(source, {
         compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true },
     }).outputText;
@@ -100,6 +101,7 @@ function fixture(reducedMotion = false) {
             cursor = 0;
             effects = [];
             const tree = module.exports.SwipeableDeck(props, handle);
+            this.tree = tree;
             if (commit) this.commit();
             return tree?.props.children || [];
         },
@@ -231,8 +233,75 @@ for (const direction of ['left', 'right']) {
 }
 
 const deckSource = fs.readFileSync(path.join(__dirname, '../components/explore/SwipeableDeck.tsx'), 'utf8');
+{
+    const f = fixture(false, false);
+    const before = f.render();
+    f.tree.props.onLayout({ nativeEvent: { layout: { height: 600 } } });
+    f.handle.current.swipe('left');
+    f.complete();
+    assert.equal(transform(f.layer(before[0]))[0].translateX, -560, 'rollback switch restores sideways exit');
+    assert.equal(f.tree.props.style[1].read().overflow, 'visible');
+    assert.deepEqual(f.calls, ['left']);
+}
+for (const reduced of [false, true]) {
+    const f = fixture(reduced);
+    const before = f.render();
+    f.tree.props.onLayout({ nativeEvent: { layout: { height: 600 } } });
+    f.handle.current.swipe('left');
+    f.handle.current.swipe('left');
+    assert.equal(f.tree.props.style[1].read().overflow, 'hidden', 'vertical skip stays inside viewport');
+    if (!reduced) {
+        f.completeStep();
+        before[0].props.skipProgress.value = 0.5;
+        assert.equal(transform(f.layer(before[0]))[1].translateY, -300);
+        assert.equal(transform(f.layer(before[1]))[1].translateY, 300, 'next card follows outgoing card with no overlap');
+        assert.equal(transform(f.layer(before[0]))[0].translateX, 0);
+        assert.equal(transform(f.layer(before[1])).at(-1).scale, 1);
+        before[0].props.skipProgress.value = 1;
+        f.complete();
+    }
+    assert.deepEqual(f.calls, ['left'], 'same skip action, exactly once');
+    assert.equal(transform(f.layer(before[0]))[1].translateY, -600);
+    assert.equal(transform(f.layer(before[1]))[1].translateY, 0);
+    const after = f.render({ profiles: [{ id: 'B' }, { id: 'C' }] }, false);
+    assert.equal(after[0].key, before[1].key);
+    assert.equal(transform(f.layer(after[0]))[1].translateY, 0, 'promoted card never inherits outgoing offset');
+    f.commit();
+    assert.equal(transform(f.layer(after[0]))[1].translateY, 0);
+    f.handle.current.prepareRestore('left');
+    const restored = f.render({ profiles: [{ id: 'A' }, { id: 'B' }] });
+    f.complete();
+    assert.equal(transform(f.layer(restored[0]))[0].translateX, 0, 'Undo still restores skipped card');
+    assert.equal(f.tree.props.style[1].read().overflow, 'visible', 'Undo retains original animation');
+}
+{
+    const f = fixture();
+    const before = f.render();
+    const layer = f.layer(before[0]);
+    const event = (x, y) => ({ nativeEvent: { pageX: x, pageY: y } });
+    const drag = (dx, dy, cancel = false) => {
+        layer.props.onStartShouldSetResponderCapture(event(200, 300));
+        if (layer.props.onMoveShouldSetResponderCapture(event(200 + dx, 300 + dy))) {
+            layer.props.onResponderGrant();
+            if (cancel) layer.props.onResponderTerminate();
+            layer.props.onResponderRelease(event(200 + dx, 300 + dy));
+            layer.props.onResponderRelease(event(200 + dx, 300 + dy));
+        }
+    };
+    for (const [dx, dy] of [[180, 0], [-180, 0], [0, 180], [0, -20], [100, -60]]) drag(dx, dy);
+    drag(0, -100, true);
+    assert.deepEqual(f.calls, [], 'horizontal/downward/short/diagonal/cancelled drags do not open or advance');
+    drag(10, -80);
+    assert.deepEqual(f.calls, ['open'], 'upward drag opens once, including duplicate release protection');
+    f.handle.current.swipe('left');
+    drag(0, -80);
+    assert.deepEqual(f.calls, ['open'], 'upward opening blocked during button animation');
+    f.render({ profiles: [{ id: 'X' }, { id: 'Y' }] });
+    drag(0, -80);
+    assert.deepEqual(f.calls, ['open'], 'stale drag cannot open replacement profile');
+}
 assert.equal(/GestureDetector|Gesture\.Pan|velocityX|velocityY|releaseSwipe/.test(deckSource), false,
-    'no deck pan/fling recognition remains');
+    'no horizontal deck pan/fling recognition reintroduced');
 const searchSource = fs.readFileSync(path.join(__dirname, '../app/(tabs)/(main)/search.tsx'), 'utf8');
 const searchAst = ts.createSourceFile('search.tsx', searchSource, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
 const handlers = {};

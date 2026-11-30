@@ -49,7 +49,7 @@ export function AppBackTitleBar({ title, fallbackHref, onBack, showMenu = false 
                 },
             ]}
         >
-            <View style={styles.topBar}>
+            <View style={[styles.topBar, showMenu && rootMenu ? styles.menuInset : undefined]}>
                 <Pressable
                     accessibilityRole="button"
                     accessibilityLabel={t('back', 'Back')}
@@ -95,6 +95,10 @@ const styles = StyleSheet.create({
         alignItems: 'center',
         // 5.5 + 8.5 (chevron inset inside its 40pt button) = 14dp edge→icon
         paddingHorizontal: scale(5.5),
+    },
+    // Preserve the back-chevron inset while aligning the menu with other headers.
+    menuInset: {
+        paddingEnd: HeaderTokens.paddingHorizontal,
     },
     backButton: {
         width: scale(40),

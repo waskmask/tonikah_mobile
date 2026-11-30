@@ -13,6 +13,7 @@ import { useTheme } from '@/hooks/useTheme';
 import { scale } from '@/hooks/useResponsive';
 import { ProfileSetupTokens } from '@/constants/uiTokens';
 import { profileService } from '@/lib/profileService';
+import { useProfileSetupField } from '@/hooks/useProfileSetupField';
 import { useProfileSetupStore } from '@/store/profileSetupStore';
 import { useAuthStore } from '@/store/authStore';
 import { toast } from '@/hooks/useToast';
@@ -24,14 +25,14 @@ import { apiMessage } from '@/lib/profileDisplay';
 export default function Step3() {
     const { t } = useTranslation('common');
     const { isDark } = useTheme();
-    const { gender, setProfileData } = useProfileSetupStore();
+    const { gender, setProfileData, profileData } = useProfileSetupStore();
     const iconColor = isDark ? '#B0B0B5' : '#7D7266';
 
-    const [maritalStatus, setMaritalStatus] = useState('');
-    const [hasChildren, setHasChildren] = useState('');
-    const [wantsChildren, setWantsChildren] = useState('');
-    const [marriagePlan, setMarriagePlan] = useState('');
-    const [relocationPlan, setRelocationPlan] = useState('');
+    const [maritalStatus, setMaritalStatus] = useProfileSetupField<string>('marital_status', profileData.marital_status || '');
+    const [hasChildren, setHasChildren] = useProfileSetupField<string>('have_children', profileData.have_children || '');
+    const [wantsChildren, setWantsChildren] = useProfileSetupField<string>('wants_children', profileData.wants_children || '');
+    const [marriagePlan, setMarriagePlan] = useProfileSetupField<string>('marriage_plan', profileData.marriage_plan || '');
+    const [relocationPlan, setRelocationPlan] = useProfileSetupField<string>('relocation_plans', profileData.relocation_plans || '');
 
     const [loading, setLoading] = useState(false);
     const [activeSheet, setActiveSheet] = useState<string | null>(null);
@@ -100,6 +101,9 @@ export default function Step3() {
 
     const handleSubmit = async () => {
         if (!validate()) return;
+        const session = useProfileSetupStore.getState();
+        if (session.saving) return;
+        session.setSaving(true);
         setLoading(true);
         try {
             const payload = {
@@ -110,6 +114,7 @@ export default function Step3() {
                 relocation_plans: relocationPlan,
             };
             const res = await profileService.updateProfile(payload);
+            if (useProfileSetupStore.getState().sessionId !== session.sessionId) return;
             if (res.success) {
                 setProfileData(payload);
                 // Keep the cached /me user in sync so reload resumes correctly
@@ -121,6 +126,7 @@ export default function Step3() {
         } catch {
             toast.show(apiMessage('server_error_default'), 'error');
         } finally {
+            if (useProfileSetupStore.getState().sessionId === session.sessionId) session.setSaving(false);
             setLoading(false);
         }
     };
@@ -143,7 +149,7 @@ export default function Step3() {
             >
                     <ProfileSetupHeader
                         step={3}
-                        title={t('step_3.title', { defaultValue: 'Relationship Status' })}
+                        title={t('step_3.title', { defaultValue: 'Relationship status' })}
                         subtitle={t('step_3.subtitle', { defaultValue: 'Please select the option that best describes your current relationship status.' })}
                     />
 

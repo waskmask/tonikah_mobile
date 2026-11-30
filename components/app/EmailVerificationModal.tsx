@@ -1,5 +1,7 @@
 import { useEffect } from 'react';
-import { AppState, Modal, Pressable, StyleSheet, View } from 'react-native';
+import { router } from 'expo-router';
+import { useModalDismissAction } from '@/hooks/useModalDismissAction';
+import { AppState, Platform, Modal, Pressable, StyleSheet, View } from 'react-native';
 import { useAuthStore } from '@/store/authStore';
 import { queryClient } from '@/lib/queryClient';
 
@@ -13,9 +15,21 @@ type Props = {
     title: string;
     message: string;
     onDismiss: () => void;
+    embedded?: boolean;
+    onChangeEmail?: () => void;
 };
 
-export function EmailVerificationModal({ visible, email, title, message, onDismiss }: Props) {
+export function EmailVerificationModal({ visible, email, title, message, onDismiss, embedded = false, onChangeEmail }: Props) {
+    const dismissal = useModalDismissAction();
+    const changeEmail = () => {
+        if (embedded && onChangeEmail) { onChangeEmail(); return; }
+        dismissal.dismissThen(() => {
+            // A custom action owns navigation; Close may itself navigate back.
+            if (onChangeEmail) { onChangeEmail(); return; }
+            onDismiss();
+            router.push('/change-email' as any);
+        });
+    };
     const user = useAuthStore((state) => state.user);
     const refreshUser = useAuthStore((state) => state.refreshUser);
     const emailVerified = Boolean(user?.email_verified ?? user?.emailVerified);
@@ -51,15 +65,8 @@ export function EmailVerificationModal({ visible, email, title, message, onDismi
         };
     }, [visible, userId, emailVerified, refreshUser]);
 
-    return (
-        <Modal
-            visible={visible && !emailVerified}
-            transparent
-            animationType="fade"
-            statusBarTranslucent
-            onRequestClose={onDismiss}
-        >
-            <View style={styles.overlay}>
+    const content = (
+            <View style={[styles.overlay, embedded && { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: 1000, elevation: 1000 }]} accessibilityViewIsModal>
                 <Pressable
                     accessibilityRole="button"
                     accessibilityLabel={t('close', 'Close')}
@@ -74,10 +81,16 @@ export function EmailVerificationModal({ visible, email, title, message, onDismi
                             message={message}
                             floating
                             onDismiss={onDismiss}
+                            onChangeEmail={changeEmail}
                         />
                     </View>
                 ) : null}
             </View>
+    );
+    if (embedded) return visible && !emailVerified ? content : null;
+    return (
+        <Modal onDismiss={dismissal.onDismiss} visible={visible && !emailVerified && !dismissal.closing} transparent animationType={dismissal.closing && Platform.OS !== 'ios' ? 'none' : 'fade'} statusBarTranslucent onRequestClose={onDismiss}>
+            {content}
         </Modal>
     );
 }

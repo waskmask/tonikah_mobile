@@ -21,6 +21,7 @@ import { t } from '@/lib/profileDisplay';
 import { useLanguage } from '@/hooks/useLanguage';
 import { PROFILE_PLACEHOLDER_IMAGE } from '@/lib/profileAssets';
 import { ProfileVerificationBadge } from '@/components/profile/ProfileVerificationBadge';
+import { textUsesArabicScript } from '@/constants/typography';
 
 export function ExploreDeckCard({
     profile,
@@ -37,7 +38,7 @@ export function ExploreDeckCard({
     const image = firstProfileImage(profile);
     const name = profileName(profile) || t('not_set', 'Not set');
     const age = profileAge(profile);
-    const location = formatProfileLocation(profile);
+    const location = formatProfileLocation(profile).replace(/ · /g, ', ');
     const flag = flagEmoji(profile);
     const coordinates = profileCoordinates(profile);
     const distance = formatDistanceKm(viewerLat, viewerLng, coordinates?.lat, coordinates?.lng);
@@ -51,7 +52,7 @@ export function ExploreDeckCard({
             containerStyle={{ flex: 1 }}
             style={styles.card}
             accessibilityRole="button"
-            accessibilityLabel={`${t('view_profile', 'View profile')}: ${name}${age ? `, ${age}` : ''}`}
+            accessibilityLabel={`${t('view_profile', 'View profile')}: ${name}${age ? `, ${age}` : ''}${location ? `, ${location}${distance ? `, ${distance}` : ''}` : ''}`}
             accessibilityHint={t('opens_profile', 'Opens this profile')}
         >
             <Image
@@ -92,15 +93,23 @@ export function ExploreDeckCard({
                 </Text>
                 {location ? (
                     <View style={[styles.location, { flexDirection: 'row' }]}>
-                        {flag ? <RNText style={styles.flag}>{flag}</RNText> : <MapPin size={scale(15)} color="#FFFFFF" />}
-                        <Text variant="body-sm" className="font-body-semi" numberOfLines={2} style={{ color: '#FFFFFF', flexShrink: 1 }}>
-                            {location}
-                        </Text>
+                        <View style={styles.locationIcon}>
+                            {flag ? <RNText style={styles.flag}>{flag}</RNText> : <MapPin size={scale(15)} color="#FFFFFF" />}
+                        </View>
                         {distance ? (
-                            <Text variant="body-sm" className="font-body-semi" numberOfLines={1} style={styles.distance}>
-                                · {distance}
+                            <Text variant="body-sm" className="font-body-semi" numberOfLines={1} style={[styles.distance, { letterSpacing: textUsesArabicScript(distance) ? 0 : 0.2 }]}>
+                                {`${distance}, `}
                             </Text>
                         ) : null}
+                        <Text
+                            variant="body-sm"
+                            className="font-body-semi"
+                            numberOfLines={1}
+                            ellipsizeMode="tail"
+                            style={[styles.locationText, { textAlign: isRTL ? 'right' : 'left', writingDirection: isRTL ? 'rtl' : 'ltr', letterSpacing: textUsesArabicScript(location) ? 0 : 0.2 }]}
+                        >
+                            {location}
+                        </Text>
                     </View>
                 ) : null}
                 {tags.length > 0 ? (
@@ -177,15 +186,26 @@ const styles = StyleSheet.create({
     location: {
         flexDirection: 'row',
         alignItems: 'center',
-        gap: scale(6),
         marginTop: scale(6),
-        flexWrap: 'wrap',
+        width: '100%',
+        flexWrap: 'nowrap',
+    },
+    locationIcon: {
+        flexShrink: 0,
+        marginEnd: scale(6),
+    },
+    locationText: {
+        color: '#FFFFFF',
+        fontSize: 13,
+        flexShrink: 1,
+        minWidth: 0,
     },
     flag: {
+        flexShrink: 0,
         fontSize: scale(15),
         lineHeight: scale(18),
     },
-    distance: { color: 'rgba(255,255,255,0.78)' },
+    distance: { color: '#FFFFFF', fontSize: 13, flexShrink: 0 },
     // All tags render; long sets wrap to a second row instead of a +N counter
     tags: {
         flexDirection: 'row',

@@ -30,7 +30,7 @@ import { ConfirmSheet } from '@/components/ui/ConfirmSheet';
 import { VenusAndMars, CalendarDays, Flag, Footprints, User } from '@/components/ui/icons/PhosphorCompat';
 import { COUNTRY_OPTIONS, NATIONALITY_OPTIONS } from '@/constants/profileOptions';
 import { formatProfileOptionLabel } from '@/lib/profileOptionLabels';
-import { apiMessage } from '@/lib/profileDisplay';
+import { apiMessage, translateNationality } from '@/lib/profileDisplay';
 
 /** Format date as DD.MM.YYYY */
 const formatDate = (date: Date): string => {
@@ -49,7 +49,7 @@ const formatInputDate = (date: Date): string => {
 };
 
 export default function Step1() {
-    const { t } = useTranslation(['common', 'countries']);
+    const { t } = useTranslation(['common', 'countries', 'nationalities']);
     const { isDark } = useTheme();
     const { isRTL, currentLanguage } = useLanguage();
     const { setGender, setProfileData } = useProfileSetupStore();
@@ -80,18 +80,15 @@ export default function Step1() {
 
     // Gender options
     const genderOptions: SelectOption[] = [
-        { value: 'male', label: t('common:step_1.male', { defaultValue: 'Male' }) },
-        { value: 'female', label: t('common:step_1.female', { defaultValue: 'Female' }) },
+        { value: 'male', label: t('common:male', { defaultValue: 'Male' }) },
+        { value: 'female', label: t('common:female', { defaultValue: 'Female' }) },
     ];
 
-    // Next.js translates nationality values through the countries namespace.
+    // Translate display labels only; keep the existing nationality values for the API.
     const nationalityOptions = useMemo(() => {
         return NATIONALITY_OPTIONS.map((key) => ({
             value: key,
-            label: formatProfileOptionLabel(
-                t(`countries:${key}`, { defaultValue: key.replace(/_/g, ' ') }),
-                currentLanguage
-            ),
+            label: translateNationality(key),
         })).sort((a, b) => a.label.localeCompare(b.label));
     }, [t, currentLanguage]);
 
@@ -210,6 +207,11 @@ export default function Step1() {
     const getDisplayLabel = (value: string, opts: SelectOption[]) =>
         opts.find((o) => o.value === value)?.label || '';
 
+    // The shared web translation uses <strong>; this native sheet renders plain text.
+    const confirmationMessage = t('common:double_check_desc', {
+        defaultValue: 'Profile name, gender, date of birth, and where you grew up cannot be changed later. Are you sure?',
+    }).replace(/<\/?strong>/g, '');
+
     const iconColor = isDark ? '#B0B0B5' : '#7D7266';
 
     return (
@@ -225,8 +227,8 @@ export default function Step1() {
                 >
                     <ProfileSetupHeader
                         step={1}
-                        title={t('common:step_1.title', { defaultValue: 'Profile Basics' })}
-                        subtitle={t('common:step_1.subtitle', { defaultValue: 'Kindly provide the essential details of the person this profile is for.' })}
+                        title={t('common:profile_basics', { defaultValue: 'Profile basics' })}
+                        subtitle={t('common:profile_basics_desc', { defaultValue: 'Kindly provide the essential details of the person this profile is for.' })}
                     />
 
                     {/* Profile Name */}
@@ -234,7 +236,7 @@ export default function Step1() {
                         // Input has its own bottom margin; SelectField below adds 22 top —
                         // cancel ours so every field gap in the form is equal
                         containerStyle="mb-0"
-                        placeholder={t('common:step_1.profile_name_placeholder', { defaultValue: 'Profile name' })}
+                        placeholder={t('common:profile_name', { defaultValue: 'Profile name' })}
                         value={profileName}
                         onChangeText={(text) => {
                             setProfileName(text);
@@ -248,7 +250,7 @@ export default function Step1() {
                     {/* Gender */}
                     <SelectField required
                         value={gender ? getDisplayLabel(gender, genderOptions) : ''}
-                        placeholder={t('common:step_1.select_gender', { defaultValue: 'Select your gender' })}
+                        placeholder={t('common:select_gender', { defaultValue: 'Select your gender' })}
                         onPress={() => setShowGenderSheet(true)}
                         icon={<VenusAndMars size={scale(18)} color={iconColor} />}
                         hasError={!!errors.gender}
@@ -258,7 +260,7 @@ export default function Step1() {
                     {/* Date of Birth */}
                     <SelectField required
                         value={dob ? formatDate(dob) : ''}
-                        placeholder={t('common:step_1.select_dob', { defaultValue: formatDate(maxDate) })}
+                        placeholder={t('common:dob', { defaultValue: 'Date of birth' })}
                         onPress={() => setShowDatePicker(true)}
                         icon={<CalendarDays size={scale(18)} color={iconColor} />}
                         hasError={!!errors.dob}
@@ -310,26 +312,26 @@ export default function Step1() {
                 onSelect={(v) => { setGenderLocal(v); if (errors.gender) setErrors((e) => ({ ...e, gender: '' })); }}
                 options={genderOptions}
                 selected={gender}
-                title={t('common:step_1.gender', { defaultValue: 'Gender' })}
+                title={t('common:gender', { defaultValue: 'Gender' })}
             />
             <MultiSelectSheet
+                drawerAnimation="slide"
                 visible={showNationalitySheet}
                 onClose={() => setShowNationalitySheet(false)}
                 onConfirm={(v) => { setNationality(v); if (errors.nationality) setErrors((e) => ({ ...e, nationality: '' })); }}
                 options={nationalityOptions}
                 selected={nationality}
-                title={t('common:step_1.nationality', { defaultValue: 'Nationality' })}
+                title={t('common:nationality', { defaultValue: 'Nationality' })}
                 maxSelections={2}
                 searchEnabled
+                searchPlaceholder={t('common:search', { defaultValue: 'Search' })}
             />
             <ConfirmSheet
                 visible={showConfirm}
                 onClose={() => setShowConfirm(false)}
                 onConfirm={submitProfile}
-                title={t('common:step_1.confirm_title', { defaultValue: 'Confirm Details' })}
-                message={t('common:step_1.confirm_message', {
-                    defaultValue: 'Profile name, gender, date of birth, and where you grew up cannot be changed later. Are you sure?',
-                })}
+                title={t('common:confirm', { defaultValue: 'Confirm' })}
+                message={confirmationMessage}
                 confirmLabel={t('common:continue', { defaultValue: 'Continue' })}
                 cancelLabel={t('common:cancel', { defaultValue: 'Cancel' })}
             />
@@ -337,10 +339,13 @@ export default function Step1() {
                 visible={showDatePicker}
                 onClose={() => setShowDatePicker(false)}
                 onConfirm={handleDateConfirm}
+                onInvalidDate={() => toast.show(t('common:age_must_be_18', {
+                    defaultValue: 'You must be at least 18 years old to use toNikah.',
+                }), 'error')}
                 value={dob}
                 minDate={new Date(1940, 0, 1)}
                 maxDate={maxDate}
-                title={t('common:step_1.dob', { defaultValue: 'Date of Birth' })}
+                title={t('common:dob', { defaultValue: 'Date of birth' })}
             />
             <SingleSelectSheet
                 visible={showCountrySheet}
@@ -348,8 +353,9 @@ export default function Step1() {
                 onSelect={(v) => { setGrewUpIn(v); if (errors.grewUpIn) setErrors((e) => ({ ...e, grewUpIn: '' })); }}
                 options={countryOptions}
                 selected={grewUpIn}
-                title={t('common:step_1.grew_up_in', { defaultValue: 'Where Did You Grow Up?' })}
+                title={t('common:grew_up_in', { defaultValue: 'Grew up in' })}
                 searchEnabled
+                searchPlaceholder={t('common:search', { defaultValue: 'Search' })}
             />
         </SafeAreaView>
     );

@@ -6,6 +6,14 @@ emulator and on a physical Android device from the same Expo Metro server.
 The app uses native modules, including Google Sign-In and in-app purchases.
 Use the toNikah Expo development build, not Expo Go.
 
+## open emulator standalone
+
+Powershell
+& "$env:LOCALAPPDATA\Android\Sdk\emulator\emulator.exe" -avd "Pixel_4a_Tonikah_Small_API36"
+
+Open Emulator and close terminal
+Start-Process -FilePath "$env:LOCALAPPDATA\Android\Sdk\emulator\emulator.exe" -ArgumentList '-avd Pixel_4a_Tonikah_Small_API36' -WindowStyle Hidden
+
 ## Environment
 
 Development is the default app environment. It currently uses:
@@ -72,6 +80,12 @@ preview APK:
 
 ```bash
 npx eas-cli@latest build --profile preview --platform android
+```
+
+## production
+
+```bash
+npx eas-cli@latest build --profile production --platform android
 ```
 
 The preview APK contains the JavaScript bundle and assets from the build. It

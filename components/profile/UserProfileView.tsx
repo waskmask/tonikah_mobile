@@ -26,7 +26,7 @@ import * as Haptics from 'expo-haptics';
 import { LinearGradient } from 'expo-linear-gradient';
 import { requireOptionalNativeModule } from 'expo-modules-core';
 import { router } from 'expo-router';
-import { PUBLIC_PROFILE_DETAIL_STALE_TIME_MS, queryClient } from '@/lib/queryClient';
+import { queryClient } from '@/lib/queryClient';
 import { useCachedInbox } from '@/hooks/useCachedInbox';
 import { queryKeys } from '@/lib/queryKeys';
 import {
@@ -73,12 +73,14 @@ import { PartnerPreferencePromptCard } from '@/components/profile/PartnerPrefere
 import { Mosque } from '@/components/ui/icons/Mosque';
 import { BabyCarriage as Pram } from '@/components/ui/icons/BabyCarriage';
 import { ProfileMessage } from '@/components/ui/icons/ProfileMessage';
-import { useEmailVerificationGuard } from '@/hooks/useEmailVerificationGuard';
+import { EmailVerificationModal } from '@/components/app/EmailVerificationModal';
+import { VERIFICATION_GATE_COPY } from '@/lib/emailVerificationGate';
+import { useModalDismissAction } from '@/hooks/useModalDismissAction';
+import { EmailVerificationNavigationContext, useEmailVerificationGuard } from '@/hooks/useEmailVerificationGuard';
 import { useLanguage } from '@/hooks/useLanguage';
 import { scale } from '@/hooks/useResponsive';
 import { useTheme } from '@/hooks/useTheme';
 import { useColors } from '@/hooks/useColors';
-import { useDeliberateRefresh } from '@/hooks/useDeliberateRefresh';
 import { ToastProvider, useToast } from '@/hooks/useToast';
 import { useChatSocket } from '@/hooks/useChatSocket';
 import { useKeyboardHeight } from '@/hooks/useKeyboardHeight';
@@ -97,6 +99,8 @@ import {
     listText,
     t,
     translateCountry,
+    translateNationality,
+    translateDesignation,
     toKey,
     translateNamespace,
 } from '@/lib/profileDisplay';
@@ -241,6 +245,7 @@ export function UserProfileView({
     const commonColors = colors.chrome.common;
     const toast = useToast();
     const { currentLanguage, isRTL } = useLanguage();
+    const changeEmailFromModal = React.useContext(EmailVerificationNavigationContext);
     const { requireVerified } = useEmailVerificationGuard();
     const insets = useSafeAreaInsets();
     const headerTopInset = insets.top;
@@ -281,7 +286,6 @@ export function UserProfileView({
     const scrollOffsetRef = useRef(0);
     const scrollDirectionDistanceRef = useRef(0);
     const bottomBarHiddenRef = useRef(false);
-    const refreshGesture = useDeliberateRefresh(onRefresh, Boolean(onRefresh) && !refreshing);
 
     const load = useCallback(async (force = false) => {
         if (!resolvedUserId) return;
@@ -301,7 +305,9 @@ export function UserProfileView({
                     }
                     return response;
                 },
-                staleTime: cached?.privacy === 'private' || force ? 0 : PUBLIC_PROFILE_DETAIL_STALE_TIME_MS,
+                // Cached content can paint immediately, but opening a member's
+                // profile must revalidate photos and details changed elsewhere.
+                staleTime: 0,
                 gcTime: 30 * 60_000,
                 retry: false,
             });
@@ -645,8 +651,8 @@ export function UserProfileView({
     const sendIntroMessage = async () => {
         if (!id || messageSending) return;
         const body = messageDraft.trim();
-        if (!body) {
-            toast.show(t('message_empty', 'Please enter a message before sending.'), 'warning', 2500);
+        if (body.length < 40 || body.length > 500) {
+            toast.show(t('message_minimum_characters', 'Minimum {{min}} characters', { min: 40 }), 'warning', 2500);
             return;
         }
         setMessageSending(true);
@@ -775,7 +781,7 @@ export function UserProfileView({
             company: approvedPreviewText(profile?.company, moderationMeta.company),
         }
         : profile, [moderationMeta.company, profile, publicPreview]);
-    const facts = useMemo(() => buildFacts(factsProfile, showOwnerContent), [factsProfile, showOwnerContent]);
+    const facts = useMemo(() => buildFacts(factsProfile, showOwnerContent), [factsProfile, showOwnerContent, currentLanguage]);
     const storedPartnerPreference = profile?.partner_preference || profile?.partnerPreference || {};
     const partnerPreference = publicPreview
         ? {
@@ -892,7 +898,7 @@ export function UserProfileView({
                 {isOwnProfile ? (
                     <View style={styles.ownHeaderActions}>
                         <SmallDarkOutlinedButton
-                            onPress={onEditProfile || (() => router.push('/edit-profile'))}
+                            onPress={onEditProfile || (() => router.navigate('/(tabs)/(main)/(profile)/profile'))}
                             label={t('edit_profile', 'Edit profile')}
                             loading={editProfileOpening}
                         />
@@ -968,17 +974,12 @@ export function UserProfileView({
                 keyboardShouldPersistTaps="handled"
                 scrollEventThrottle={16}
                 onScroll={(event) => {
-                    refreshGesture.onScroll(event);
                     handleProfileScroll(event.nativeEvent.contentOffset.y);
                 }}
-                onTouchStart={refreshGesture.onTouchStart}
-                onTouchMove={refreshGesture.onTouchMove}
-                onTouchEnd={refreshGesture.onTouchEnd}
-                onTouchCancel={refreshGesture.onTouchCancel}
                 refreshControl={onRefresh ? (
                     <RefreshControl
                         refreshing={refreshing}
-                        onRefresh={refreshGesture.guardedRefresh}
+                        onRefresh={() => { if (!refreshing) onRefresh(); }}
                         tintColor={colors.chrome.primary}
                         colors={[colors.chrome.primary]}
                         progressBackgroundColor={colors.chrome.header.background}
@@ -1179,7 +1180,7 @@ export function UserProfileView({
                     isDark={isDark}
                     isRTL={isRTL}
                     onPressCompany={showOwnerContent
-                        ? () => router.push({ pathname: '/edit-profile', params: { openEditor: 'company' } })
+                        ? () => router.navigate({ pathname: '/(tabs)/(main)/(profile)/profile', params: { openEditor: 'company', editRequest: String(Date.now()) } })
                         : undefined}
                 />
                 {secondPhoto ? (
@@ -1395,6 +1396,11 @@ export function UserProfileView({
                     showReport={!isOwnProfile}
                     reportTarget={reportTarget?.type === 'Image' ? reportTarget : null}
                     onClose={() => setLightboxIndex(null)}
+                    onChangeEmail={() => {
+                        setLightboxIndex(null);
+                        if (changeEmailFromModal) changeEmailFromModal();
+                        else router.push('/change-email' as any);
+                    }}
                     onCloseReport={() => setReportTarget(null)}
                     onReportBlocked={(blockedUserId) => {
                         queryClient.removeQueries({ queryKey: queryKeys.profile.detail(blockedUserId), exact: true });
@@ -1569,6 +1575,13 @@ function IntroMessageSheet({
     const inputRef = React.useRef<TextInput>(null);
     const keyboard = useKeyboardHeight();
     const maxSheetHeight = Math.round(Dimensions.get('window').height * 0.72);
+    const charCount = value.trim().length;
+    const canSend = !sending && charCount >= 40 && charCount <= 500;
+    const sendLabel = charCount < 40
+        ? charCount === 0
+            ? t('message_minimum_characters', 'Minimum {{min}} characters', { min: 40 })
+            : t('message_minimum_progress', '{{count}}/{{min}} characters', { count: charCount, min: 40 })
+        : t('send', 'Send');
 
     useEffect(() => {
         if (!visible) return undefined;
@@ -1642,11 +1655,11 @@ function IntroMessageSheet({
                                 {hint}
                             </Text>
                             <Text variant="caption" className="font-body-semi" style={{ color: value.length > 450 ? palette.chrome.primary : palette.brand.text.subtitle }}>
-                                {value.length}/500
+                                {charCount}/500
                             </Text>
                         </View>
-                        <Pressable disabled={sending || !value.trim()} onPress={onSend} style={[styles.messageSendButton, (!value.trim() || sending) && styles.messageSendDisabled]}>
-                            {sending ? <ActivityIndicator color={palette.chrome.common.inverseText} /> : <Text variant="body-sm" className="font-body-bold" style={{ color: palette.chrome.common.inverseText }}>{t('send', 'Send')}</Text>}
+                        <Pressable disabled={!canSend} accessibilityState={{ disabled: !canSend }} onPress={onSend} style={[styles.messageSendButton, !canSend && styles.messageSendDisabled]}>
+                            {sending ? <ActivityIndicator color={palette.chrome.common.inverseText} /> : <Text variant="body-sm" className="font-body-bold" style={{ color: palette.chrome.common.inverseText }}>{sendLabel}</Text>}
                         </Pressable>
                     </ScrollView>
                 </View>
@@ -2346,6 +2359,7 @@ function Section({
 }
 
 function ImageLightbox({
+    onChangeEmail,
     photos,
     index,
     onClose,
@@ -2355,6 +2369,7 @@ function ImageLightbox({
     onReportBlocked,
     showReport = true,
 }: {
+    onChangeEmail: () => void;
     photos: string[];
     index: number | null;
     onClose: () => void;
@@ -2364,6 +2379,12 @@ function ImageLightbox({
     onReportBlocked: (userId: string) => void;
     showReport?: boolean;
 }) {
+    const dismissal = useModalDismissAction();
+    const { emailVerified } = useEmailVerificationGuard();
+    const [verificationOpen, setVerificationOpen] = useState(false);
+    const showVerification = verificationOpen && !emailVerified;
+    const reportCopy = VERIFICATION_GATE_COPY.report;
+    useEffect(() => { if (emailVerified) setVerificationOpen(false); }, [emailVerified]);
     const [current, setCurrent] = useState(index ?? 0);
     const [imageStatuses, setImageStatuses] = useState<Record<string, 'loading' | 'loaded' | 'error'>>({});
     const [retryVersions, setRetryVersions] = useState<Record<string, number>>({});
@@ -2651,15 +2672,17 @@ function ImageLightbox({
 
     return (
         <Modal
-            visible={index !== null}
+            visible={index !== null && !dismissal.closing}
+            onDismiss={dismissal.onDismiss}
             transparent
             animationType="none"
-            onRequestClose={reportTarget ? onCloseReport : onClose}
+            onRequestClose={showVerification ? () => setVerificationOpen(false) : reportTarget ? onCloseReport : onClose}
         >
             <GestureHandlerRootView style={{ flex: 1 }}>
                 <View
                     style={styles.lightbox}
-                    importantForAccessibility={reportTarget ? 'no-hide-descendants' : 'auto'}
+                    accessibilityElementsHidden={Boolean(reportTarget || showVerification)}
+                    importantForAccessibility={reportTarget || showVerification ? 'no-hide-descendants' : 'auto'}
                 >
                     <Animated.View
                         pointerEvents="none"
@@ -2701,7 +2724,10 @@ function ImageLightbox({
                         </View>
                         {showReport ? (
                             <Pressable
-                                onPress={() => onReport(current)}
+                                onPress={() => {
+                                    if (!emailVerified) { setVerificationOpen(true); return; }
+                                    onReport(current);
+                                }}
                                 style={styles.lightboxIconButton}
                                 hitSlop={10}
                                 accessibilityRole="button"
@@ -2813,6 +2839,14 @@ function ImageLightbox({
                     embedded
                 />
                 <ToastProvider />
+                <EmailVerificationModal
+                    embedded
+                    visible={showVerification}
+                    title={t(reportCopy.title, reportCopy.titleFallback)}
+                    message={t(reportCopy.message, reportCopy.messageFallback)}
+                    onDismiss={() => setVerificationOpen(false)}
+                    onChangeEmail={() => dismissal.dismissThen(onChangeEmail)}
+                />
             </GestureHandlerRootView>
         </Modal>
     );
@@ -2836,8 +2870,8 @@ function buildFacts(profile: any, isOwnProfile = false) {
             .find((candidate) => candidate && !/^[a-f\d]{24}$/i.test(candidate));
         return translateNamespace('ethnic_group', raw);
     };
-    const countryList = (values: any[]) => (values || []).map((value) => {
-        const label = translateCountry(rawNationality(value));
+    const nationalityList = (values: any[]) => (values || []).map((value) => {
+        const label = translateNationality(value);
         const flag = nationalityFlag(value);
         return [flag, label].filter(Boolean).join('\u00A0');
     }).filter(Boolean).join(',  ');
@@ -2859,7 +2893,7 @@ function buildFacts(profile: any, isOwnProfile = false) {
             { id: 'sect', icon: BookOpen, label: t('sect', 'Sect'), value: common(profile?.sect) },
             { id: 'marital_status', icon: SketchLogo, label: t('marital_status', 'Marital status'), value: common(profile?.marital_status) },
             { id: 'height', icon: Ruler, label: t('height', 'Height'), value: common(profile?.height) },
-            { id: 'designation', icon: IdentificationBadge, label: t('designation', 'Designation'), value: common(profile?.designation) },
+            { id: 'designation', icon: IdentificationBadge, label: t('designation', 'Designation'), value: translateDesignation(profile?.designation, gender) },
             { id: 'prayers', icon: Mosque, label: t('prayers', 'Prayers'), value: common(profile?.prayers) },
             { id: 'have_children', icon: Baby, label: t('have_children', 'Has children'), value: common(profile?.have_children) },
         ]),
@@ -2887,7 +2921,7 @@ function buildFacts(profile: any, isOwnProfile = false) {
             { icon: Banknote, label: t('annual_income', 'Annual income'), value: annualIncome },
         ]),
         background: compact([
-            { icon: ShieldCheck, label: t('nationality', 'Nationality'), value: countryList(profile?.nationality) },
+            { icon: ShieldCheck, label: t('nationality', 'Nationality'), value: nationalityList(profile?.nationality) },
             { icon: Footprints, label: t('grew_up_in', 'Grew up in'), value: grewUpIn(profile?.grew_up_in) },
             { icon: Mic, label: t('mother_tongue', 'Mother tongue'), value: common(profile?.mother_tongue) },
             { icon: Languages, label: t('languages_spoken', 'Languages'), value: listText((profile?.languages_spoken || []).map(displayText)) },

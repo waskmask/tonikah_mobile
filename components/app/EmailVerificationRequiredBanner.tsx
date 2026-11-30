@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { router } from 'expo-router';
-import { ShieldAlert, X } from '@/components/ui/icons/PhosphorCompat';
+import { X } from '@/components/ui/icons/PhosphorCompat';
 
+import { GradientButton } from '@/components/ui/GradientButton';
 import { Text } from '@/components/ui/Text';
 import { useColors } from '@/hooks/useColors';
 import { useLanguage } from '@/hooks/useLanguage';
@@ -20,6 +21,7 @@ type Props = {
     compact?: boolean;
     floating?: boolean;
     onDismiss?: () => void;
+    onChangeEmail?: () => void;
 };
 
 export function EmailVerificationRequiredBanner({
@@ -29,6 +31,7 @@ export function EmailVerificationRequiredBanner({
     compact = false,
     floating = false,
     onDismiss,
+    onChangeEmail,
 }: Props) {
     const colors = useColors();
     const { isDark } = useTheme();
@@ -36,6 +39,11 @@ export function EmailVerificationRequiredBanner({
     const toast = useToast();
     const cachedEmail = useAuthStore((state) => state.user?.email);
     const refreshUser = useAuthStore((state) => state.refreshUser);
+    const [feedback, setFeedback] = useState<string | null>(null);
+    const notify = (message: string, type: 'success' | 'error', duration: number) => {
+        if (floating) setFeedback(message);
+        else toast.show(message, type, duration);
+    };
     const [resending, setResending] = useState(false);
     const resendInFlight = useRef(false);
     const retryUntil = useRef(0);
@@ -53,6 +61,7 @@ export function EmailVerificationRequiredBanner({
         if (resendInFlight.current || Date.now() < retryUntil.current) return;
         resendInFlight.current = true;
         setResending(true);
+        setFeedback(null);
         try {
             let accountEmail = String(email || cachedEmail || '').trim();
             if (!accountEmail) {
@@ -61,7 +70,7 @@ export function EmailVerificationRequiredBanner({
             }
 
             if (!accountEmail) {
-                toast.show(t('email_required', 'Email is required.'), 'error', 3500);
+                notify(t('email_required', 'Email is required.'), 'error', 3500);
                 return;
             }
 
@@ -73,12 +82,12 @@ export function EmailVerificationRequiredBanner({
             retryUntil.current = Date.now() + seconds * 1000;
             setCooldown(seconds);
             if (res.success) {
-                toast.show(t(res.message || 'verification_email_sent', 'Verification email sent.'), 'success', 3000);
+                notify(t(res.message || 'verification_email_sent', 'Verification email sent.'), 'success', 3000);
             } else {
-                toast.show(apiMessage(res.message || 'resend_failed', 'Resend failed'), 'error', 3500);
+                notify(apiMessage(res.message || 'resend_failed', 'Resend failed'), 'error', 3500);
             }
         } catch {
-            toast.show(apiMessage('resend_failed', 'Resend failed'), 'error', 3500);
+            notify(apiMessage('resend_failed', 'Resend failed'), 'error', 3500);
         } finally {
             resendInFlight.current = false;
             setResending(false);
@@ -89,8 +98,6 @@ export function EmailVerificationRequiredBanner({
     const border = colors.brand.bg.border;
     const text = colors.brand.text.heading;
     const muted = colors.brand.text.subtitle;
-    const accent = colors.chrome.primary;
-    const iconBackground = isDark ? 'rgba(243,75,111,0.16)' : 'rgba(243,75,111,0.10)';
     const resendDisabled = resending || cooldown > 0;
 
     return (
@@ -117,67 +124,42 @@ export function EmailVerificationRequiredBanner({
                     <X size={scale(15)} color={colors.brand.text.subtitle} strokeWidth={2.4} />
                 </Pressable>
             ) : null}
-            <View style={[styles.content]}>
-                <View style={[styles.iconWrap, { backgroundColor: iconBackground }]}>
-                    <ShieldAlert size={scale(17)} color={accent} strokeWidth={2.35} />
-                </View>
-                <View
-                    style={[
-                        styles.body,
-                        onDismiss && (isRTL ? styles.bodyWithCloseRTL : styles.bodyWithClose),
-                    ]}
-                >
-                    <Text style={[styles.title, { color: text, textAlign: 'left' }]}>
+            <View style={{ direction: isRTL ? 'rtl' : 'ltr' }}>
+                <View style={[styles.content, onDismiss && { paddingEnd: scale(28) }]}>
+                    <Text style={[styles.title, { color: text, textAlign: isRTL ? 'right' : 'left' }]}>
                         {title}
                     </Text>
-                    <Text style={[styles.message, { color: muted, textAlign: 'left' }]}>
+                </View>
+                    <Text style={[styles.message, { color: muted, textAlign: isRTL ? 'right' : 'left' }]}>
                         {message}
                     </Text>
-                    <View style={[styles.actions]}>
-                        <Pressable
-                            accessibilityRole="button"
-                            accessibilityState={{ disabled: resendDisabled, busy: resending }}
+                    {feedback ? <Text accessibilityRole="alert" accessibilityLiveRegion="polite"
+                        style={[styles.message, { color: text, textAlign: isRTL ? 'right' : 'left' }]}>{feedback}</Text> : null}
+                    <View style={styles.actions}>
+                        <GradientButton
+                            title={resending ? t('please_wait', 'Please wait...')
+                                : cooldown > 0 ? t('resend_cooldown_in', 'Resend in {{seconds}}s', { seconds: cooldown })
+                                : t('resend_verification_link', 'Resend verification link')}
                             onPress={resend}
+                            loading={resending}
                             disabled={resendDisabled}
-                            style={({ pressed }) => [
-                                styles.textAction,
-                                { direction: isRTL ? 'rtl' : 'ltr' },
-                                (pressed || resendDisabled) && styles.buttonPressed,
-                            ]}
-                        >
-                            {resending ? <ActivityIndicator size="small" color={text} /> : null}
-                            <Text
-                                className="font-body-bold"
-                                style={[styles.buttonText, { color: text, textAlign: 'left' }]}
-                            >
-                                {resending
-                                    ? t('please_wait', 'Please wait...')
-                                    : cooldown > 0
-                                        ? t('resend_cooldown_in', 'Resend in {{seconds}}s', { seconds: cooldown })
-                                        : t('resend_verification_link', 'Resend verification link')}
-                            </Text>
-                        </Pressable>
-                        <Pressable
-                            accessibilityRole="button"
+                            widthMode="full"
+                            height={44}
+                            textSize={12}
+                        />
+                        <GradientButton
+                            title={t('change_email_short', 'Change Email')}
+                            variant="contrast"
+                            widthMode="full"
+                            height={44}
+                            textSize={12}
                             onPress={() => {
+                                if (onChangeEmail) { onChangeEmail(); return; }
                                 onDismiss?.();
                                 router.push('/change-email' as any);
                             }}
-                            style={({ pressed }) => [
-                                styles.textAction,
-                                { direction: isRTL ? 'rtl' : 'ltr' },
-                                pressed && styles.buttonPressed,
-                            ]}
-                        >
-                            <Text
-                                className="font-body-bold"
-                                style={[styles.buttonText, { color: text, textAlign: 'left' }]}
-                            >
-                                {t('change_email_short', 'Change Email')}
-                            </Text>
-                        </Pressable>
+                        />
                     </View>
-                </View>
             </View>
         </View>
     );
@@ -217,27 +199,11 @@ const styles = StyleSheet.create({
     content: {
         alignItems: 'flex-start',
         flexDirection: 'row',
-        gap: scale(10),
-    },
-    iconWrap: {
-        alignItems: 'center',
-        borderRadius: scale(15),
-        height: scale(30),
-        justifyContent: 'center',
-        marginTop: scale(1),
-        width: scale(30),
-    },
-    body: {
-        flex: 1,
-        minWidth: 0,
-    },
-    bodyWithClose: {
-        paddingRight: scale(24),
-    },
-    bodyWithCloseRTL: {
-        paddingLeft: scale(24),
     },
     title: {
+        flex: 1,
+        minWidth: 0,
+        flexShrink: 1,
         fontSize: scale(14),
         fontWeight: '700',
         lineHeight: scale(18),
@@ -245,29 +211,12 @@ const styles = StyleSheet.create({
     message: {
         fontSize: scale(12),
         lineHeight: scale(17),
-        marginTop: scale(2),
+        marginTop: scale(10),
     },
     actions: {
-        gap: scale(12),
+        gap: 6,
         marginTop: scale(16),
         paddingBottom: scale(8),
         width: '100%',
-    },
-    textAction: {
-        alignItems: 'center',
-        flexDirection: 'row',
-        gap: scale(5),
-        minHeight: scale(44),
-        justifyContent: 'flex-start',
-        paddingHorizontal: 0,
-        paddingVertical: scale(7),
-    },
-    buttonPressed: {
-        opacity: 0.72,
-    },
-    buttonText: {
-        fontSize: scale(12),
-        flexShrink: 1,
-        lineHeight: scale(16),
     },
 });

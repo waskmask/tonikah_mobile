@@ -14,6 +14,7 @@ import type { GalleryItem, GalleryPrivacy } from '@/lib/galleryService';
 import { profileService } from '@/lib/profileService';
 import { useAuthStore } from '@/store/authStore';
 import { useProfileSetupStore } from '@/store/profileSetupStore';
+import { useProfileIntroductionPromptStore } from '@/store/profileIntroductionPromptStore';
 
 function translated(
     t: (key: string, options?: Record<string, unknown>) => string,
@@ -61,19 +62,31 @@ export default function Step10() {
             return;
         }
 
+        const session = useProfileSetupStore.getState();
+        if (session.saving) return;
+        session.setSaving(true);
         setSubmitting(true);
-        const response = await profileService.updateProfile({ newProfile: false });
-        if (response.success) {
-            await refreshUser();
-            reset();
-            router.replace('/search');
-        } else {
-            toast.show(
-                translated(t, response.message || 'something_went_wrong', 'Something went wrong.'),
-                'error',
-            );
+        try {
+            const response = await profileService.updateProfile({ newProfile: false });
+            if (useProfileSetupStore.getState().sessionId !== session.sessionId) return;
+            if (response.success) {
+                // A successful save must not be undone by an offline /me refresh.
+                const auth = useAuthStore.getState();
+                if (auth.user) auth.setUser({ ...auth.user, profile: { ...session.profileData, newProfile: false } });
+                await refreshUser().catch(() => undefined);
+                if (useProfileSetupStore.getState().sessionId !== session.sessionId) return;
+                if (auth.user?._id) useProfileIntroductionPromptStore.getState().show(String(auth.user._id));
+                reset();
+                router.replace('/search');
+            } else {
+                toast.show(translated(t, response.message || 'something_went_wrong', translated(t, 'something_went_wrong', 'Something went wrong.')), 'error');
+            }
+        } catch {
+            toast.show(translated(t, 'network_error', 'Network error'), 'error');
+        } finally {
+            if (useProfileSetupStore.getState().sessionId === session.sessionId) session.setSaving(false);
+            setSubmitting(false);
         }
-        setSubmitting(false);
     };
 
     return (
@@ -87,11 +100,11 @@ export default function Step10() {
             >
                 <ProfileSetupHeader
                     step={10}
-                    title={translated(t, 'profile_summary', 'Photos and Profile Summary')}
+                    title={translated(t, 'profile_summary', 'Photos and profile summary')}
                     subtitle={translated(
                         t,
                         'profile_summary_desc',
-                        'Add images, your headline and a short bio to personalize the profile.',
+                        'Add at least one photo to complete your profile.',
                     )}
                 />
 

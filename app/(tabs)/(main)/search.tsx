@@ -13,6 +13,7 @@ import { SwipeableDeck, SwipeableDeckHandle, SwipeDirection } from '@/components
 import { ExploreTopOverlay } from '@/components/explore/ExploreTopOverlay';
 import { ExploreTourModal } from '@/components/explore/ExploreTourModal';
 import { UserProfileSheet } from '@/components/profile/UserProfileSheet';
+import { ProfileIntroductionPrompt } from '@/components/profile/ProfileIntroductionPrompt';
 import { scale } from '@/hooks/useResponsive';
 import { useColors } from '@/hooks/useColors';
 import { useToast } from '@/hooks/useToast';
@@ -72,6 +73,9 @@ export default function ExploreScreen() {
     const [compensateInitialAndroidTabBar, setCompensateInitialAndroidTabBar] = useState(Platform.OS === 'android');
     const { openMenu } = useAppMenu();
     const { state: locationState, retry: retryLocation, retrying: locationRetrying } = useExploreLocationGate();
+    const locationKey = useAuthStore((state) => JSON.stringify(state.user?.profile?.current_location || null));
+    const previousLocationKey = useRef(locationKey);
+    const locationChangedSinceMount = useRef(false);
 
     const requestDeviceLocationServices = useCallback(async () => {
         if (Platform.OS !== 'android') {
@@ -301,6 +305,7 @@ export default function ExploreScreen() {
         const params = buildExploreParams(nextFilters);
         const cursor = reset ? null : nextCursorRef.current;
         const startupResult = reset
+            && !locationChangedSinceMount.current
             && mode === 'fresh'
             && !cursor
             && startupResponseRef.current?.filterKey === JSON.stringify(params)
@@ -442,13 +447,18 @@ export default function ExploreScreen() {
     }, [emailVerified, isFocused, refreshUser]);
 
     useEffect(() => {
+        if (previousLocationKey.current !== locationKey) {
+            locationChangedSinceMount.current = true;
+            previousLocationKey.current = locationKey;
+            startupResponseRef.current = null;
+        }
         if (locationState !== 'ready' || !cacheHydrated) return;
         void load(filtersRef.current, {
             reset: true,
             preserveVisible: false,
         });
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [cacheHydrated, locationState]);
+    }, [cacheHydrated, locationState, locationKey]);
 
     const advance = (entry?: HistoryEntry) => {
         if (entry) setHistory((items) => [entry, ...items].slice(0, 1));
@@ -739,6 +749,7 @@ export default function ExploreScreen() {
                 onApply={applyFilters}
             />
             <ExploreTourModal visible={tourOpen} onClose={() => setTourOpen(false)} />
+            <ProfileIntroductionPrompt available={isFocused && !verificationReason && !filtersOpen && !tourOpen && !detailOpen} />
             <UserProfileSheet
                 enableEdgeDismiss
                 visible={detailOpen && Boolean(currentId)}

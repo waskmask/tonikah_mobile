@@ -65,7 +65,8 @@ export default function PartnerPreferenceScreen() {
     const primary = colors.chrome.primary;
     const { currentLanguage } = useLanguage();
     const { user, refreshUser, patchUserProfile } = useAuthStore();
-    const { requireVerified } = useEmailVerificationGuard();
+    const { requireVerified, emailVerified } = useEmailVerificationGuard();
+    const verificationAfterDismiss = useRef(false);
     const toast = useToast();
     const insets = useSafeAreaInsets();
     const queryClient = useQueryClient();
@@ -226,7 +227,7 @@ export default function PartnerPreferenceScreen() {
     const ethnicOptions = useMemo(() => masterOptions(ethnicMaster, 'ethnic_group'), [ethnicMaster, currentLanguage]);
 
     const summaryFor = (values: string[], options: Array<{ value: string; label: string }>) => {
-        if (!values.length) return t('no_preference', 'Prefer not to say');
+        if (!values.length) return t('partner_no_preference', 'No preference');
         const labels = values
             .map((value) => options.find((option) => option.value === value)?.label || value)
             .filter(Boolean);
@@ -379,6 +380,11 @@ export default function PartnerPreferenceScreen() {
     };
 
     const saveAndLeave = async () => {
+        if (unsavedNavigation.confirmationVisible && !emailVerified) {
+            verificationAfterDismiss.current = true;
+            unsavedNavigation.stay();
+            return;
+        }
         if (confirmSaving) return;
         setConfirmSaving(true);
         try {
@@ -502,7 +508,7 @@ export default function PartnerPreferenceScreen() {
                     valueMax={state.ageTo}
                     defaultMin={PP_AGE_MIN}
                     defaultMax={PP_AGE_MAX}
-                    anyLabel={t('no_preference', 'Prefer not to say')}
+                    anyLabel={t('partner_no_preference', 'No preference')}
                     onChange={(ageFrom, ageTo) => setState((current) => ({ ...current, ageFrom, ageTo }))}
                     isDark={isDark}
                     primaryColor={primary}
@@ -523,7 +529,7 @@ export default function PartnerPreferenceScreen() {
                     defaultMin={PP_HEIGHT_MIN_CM}
                     defaultMax={PP_HEIGHT_MAX_CM}
                     formatValue={formatHeightLabel}
-                    anyLabel={t('no_preference', 'Prefer not to say')}
+                    anyLabel={t('partner_no_preference', 'No preference')}
                     onChange={(heightFrom, heightTo) => setState((current) => ({ ...current, heightFrom, heightTo }))}
                     isDark={isDark}
                     primaryColor={primary}
@@ -567,7 +573,7 @@ export default function PartnerPreferenceScreen() {
                     summaryLines={2}
                     accentSelection={false}
                     showDivider={false}
-                    onPress={() => setAboutSheetOpen(true)}
+                    onPress={() => { if (requireVerified('save')) setAboutSheetOpen(true); }}
                 />
             </KeyboardAwareScrollView>
 
@@ -638,6 +644,11 @@ export default function PartnerPreferenceScreen() {
 
             <ConfirmSheet
                 visible={unsavedNavigation.confirmationVisible}
+                onDismiss={() => {
+                    if (!verificationAfterDismiss.current) return;
+                    verificationAfterDismiss.current = false;
+                    requireVerified('save');
+                }}
                 onClose={unsavedNavigation.stay}
                 onCancel={unsavedNavigation.leave}
                 onConfirm={() => void saveAndLeave()}

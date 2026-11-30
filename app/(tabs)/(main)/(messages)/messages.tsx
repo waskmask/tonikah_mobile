@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { MEMBERSHIP_PURCHASES_ENABLED } from '@/constants/releaseFeatures';
 import {
     ActivityIndicator,
+    AppState,
     FlatList,
     Platform,
     Pressable,
@@ -31,6 +32,7 @@ import { useTheme } from '@/hooks/useTheme';
 import { useColors } from '@/hooks/useColors';
 import { useLanguage } from '@/hooks/useLanguage';
 import { useChatSocket } from '@/hooks/useChatSocket';
+import { useInboxResumeRefresh } from '@/hooks/useInboxResumeRefresh';
 import { scale } from '@/hooks/useResponsive';
 import { fontFamilyForText } from '@/constants/typography';
 import { useToast } from '@/hooks/useToast';
@@ -249,7 +251,10 @@ export default function MessagesScreen() {
     }, []));
 
     const refreshConversationList = useCallback(async () => {
+        const accountAtStart = String(useAuthStore.getState().user?._id || useAuthStore.getState().user?.id || '');
         const response = await chatService.conversations({ cursor: null, limit: 30 });
+        const currentAccount = String(useAuthStore.getState().user?._id || useAuthStore.getState().user?.id || '');
+        if (!inboxMountedRef.current || !accountAtStart || currentAccount !== accountAtStart) return;
         if (!response.success) return;
         const nextConversations = (response.items || []).map((item) => normalizeConversation(item));
         const cached = queryClient.getQueryData<CachedInbox>(queryKeys.chat.inbox);
@@ -271,25 +276,50 @@ export default function MessagesScreen() {
     // Socket callbacks stay stable while their implementation follows current state.
     const refreshConversationListRef = useRef(refreshConversationList);
     const socketRefreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const socketRefreshRunningRef = useRef(false);
+    const socketRefreshQueuedRef = useRef(false);
+    const inboxMountedRef = useRef(true);
     useEffect(() => {
         refreshConversationListRef.current = refreshConversationList;
     });
 
-    const refreshFromSocket = useCallback(() => {
+    const refreshFromSocket = useCallback(function scheduleRefresh() {
         if (socketRefreshTimerRef.current) clearTimeout(socketRefreshTimerRef.current);
         socketRefreshTimerRef.current = setTimeout(() => {
-            void refreshConversationListRef.current();
+            socketRefreshTimerRef.current = null;
+            if (!inboxMountedRef.current || AppState.currentState !== 'active') return;
+            if (socketRefreshRunningRef.current) {
+                socketRefreshQueuedRef.current = true;
+                return;
+            }
+            socketRefreshRunningRef.current = true;
+            void refreshConversationListRef.current().catch(() => undefined).finally(() => {
+                socketRefreshRunningRef.current = false;
+                if (socketRefreshQueuedRef.current) {
+                    socketRefreshQueuedRef.current = false;
+                    if (inboxMountedRef.current) scheduleRefresh();
+                }
+            });
         }, 300);
     }, []);
 
-    useEffect(() => () => {
-        if (socketRefreshTimerRef.current) clearTimeout(socketRefreshTimerRef.current);
+    useEffect(() => {
+        inboxMountedRef.current = true;
+        return () => {
+            inboxMountedRef.current = false;
+            socketRefreshQueuedRef.current = false;
+            if (socketRefreshTimerRef.current) clearTimeout(socketRefreshTimerRef.current);
+        };
     }, []);
 
-    useChatSocket({
+    const { connected } = useChatSocket({
         enabled: true,
         onConversationChanged: refreshFromSocket,
     });
+    const refreshAfterResume = useCallback(() => {
+        if (initialLoadFinishedRef.current) refreshFromSocket();
+    }, [refreshFromSocket]);
+    useInboxResumeRefresh(connected, refreshAfterResume);
 
     useEffect(() => {
         let active = true;
@@ -657,6 +687,11 @@ function ConversationRow({
     onWithdraw: () => void;
 }) {
     const primary = useColors().chrome.primary;
+    // iOS Fabric mirrors explicit left/right alignment in an RTL paragraph.
+    // `left` therefore means the row's leading edge in either layout direction.
+    const iosTextAlignment = Platform.OS === 'ios'
+        ? { textAlign: 'left' as const }
+        : undefined;
     const other = (conversation.otherUser || {}) as ConversationOtherUser;
     const avatar = other.account_deleted ? '' : profileAvatarImage(other);
     const isRequest = variant === 'requests' || variant === 'sent';
@@ -682,7 +717,7 @@ function ConversationRow({
                             variant="body-sm"
                             numberOfLines={1}
                             className="font-body-bold"
-                            style={[styles.name, { color: colors.text }, other.account_deleted && styles.deletedName]}
+                            style={[styles.name, { color: colors.text }, iosTextAlignment, other.account_deleted && styles.deletedName]}
                         >
                             {otherName(conversation)}
                         </Text>
@@ -697,12 +732,12 @@ function ConversationRow({
                         )}
                     </View>
                     {variant === 'requests' && (
-                        <Text variant="caption" className="font-body-medium" style={{ color: colors.muted, marginTop: scale(2) }}>
+                        <Text variant="caption" className="font-body-medium" style={[{ color: colors.muted, marginTop: scale(2) }, iosTextAlignment]}>
                             {t('chat:sent_you_a_message', 'sent you a message')}
                         </Text>
                     )}
                     <View style={styles.previewRow}>
-                        <Text variant="body-sm" numberOfLines={isRequest ? 2 : 1} style={[styles.preview, { color: colors.muted }]}>
+                        <Text variant="body-sm" numberOfLines={isRequest ? 2 : 1} style={[styles.preview, { color: colors.muted }, iosTextAlignment]}>
                             {preview || t('chat:messages', 'Message')}
                         </Text>
                         <View style={styles.rowMeta}>

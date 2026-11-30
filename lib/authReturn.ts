@@ -7,7 +7,6 @@ const TAB_RETURN_PATHS = new Set([
 
 const ROOT_RETURN_PATHS = new Set([
     '/blocked-users',
-    '/edit-profile',
     '/hobbies-faith',
     '/language',
     '/memberships',
@@ -30,6 +29,8 @@ export function sanitizeAuthReturnPath(
     fallback = '',
 ): string {
     if (!value || typeof value !== 'string') return fallback;
+    // Normalize previously saved return links to the single Profile screen.
+    if (value === '/edit-profile') return '/profile';
 
     const tabMatch = value.match(/^\/(?:\(tabs\)\/)?([a-z-]+)$/);
     if (tabMatch && TAB_RETURN_PATHS.has(tabMatch[1])) {

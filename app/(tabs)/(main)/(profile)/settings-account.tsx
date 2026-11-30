@@ -218,7 +218,7 @@ export default function SettingsAccountScreen() {
                         icon={<UserCog size={scale(18)} color={fieldIconColor} />}
                         label={t('profile_manager', 'Profile manager')}
                         description={profileManagerValue}
-                        onPress={() => setProfileManagerOpen(true)}
+                        onPress={() => { if (requireVerified('save')) setProfileManagerOpen(true); }}
                         disabled={profileManagerSaving}
                         loading={profileManagerSaving}
                     />

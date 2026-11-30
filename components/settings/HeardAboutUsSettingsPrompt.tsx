@@ -17,7 +17,7 @@ import { CheckCircle2, Megaphone, X } from '@/components/ui/icons/PhosphorCompat
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { SettingsNavRow } from '@/components/settings/SettingsRows';
-import { SectionCard } from '@/components/ui/SectionCard';
+import { SettingsFieldSection } from '@/components/settings/SettingsFieldSection';
 import { Text } from '@/components/ui/Text';
 import { useColors } from '@/hooks/useColors';
 import { useLanguage } from '@/hooks/useLanguage';
@@ -56,14 +56,14 @@ export function HeardAboutUsSettingsPrompt({ onAnswered }: Props) {
 
     return (
         <>
-            <SectionCard title={t('help_us_improve', 'Help us improve')}>
+            <SettingsFieldSection>
                 <SettingsNavRow
                     icon={<Megaphone size={scale(18)} color={primary} />}
                     label={t('heard_about_us_settings_label', 'Help us improve')}
                     description={t('heard_about_us_settings_value', 'Tell us how you found ToNikah')}
                     onPress={() => setOpen(true)}
                 />
-            </SectionCard>
+            </SettingsFieldSection>
 
             <HeardAboutUsSheet
                 open={open}
@@ -77,12 +77,14 @@ export function HeardAboutUsSettingsPrompt({ onAnswered }: Props) {
     );
 }
 
-function HeardAboutUsSheet({
+export function HeardAboutUsSheet({
     open,
+    onPresented,
     onClose,
     onAnswered,
 }: {
     open: boolean;
+    onPresented?: () => void;
     onClose: () => void;
     onAnswered: () => void;
 }) {
@@ -155,6 +157,7 @@ function HeardAboutUsSheet({
     return (
         <Modal
             visible={open}
+            onShow={onPresented}
             transparent
             animationType="none"
             statusBarTranslucent
@@ -172,9 +175,6 @@ function HeardAboutUsSheet({
                     handleIndicatorStyle={{ backgroundColor: colors.brand.text.muted }}
                 >
                     <View style={[styles.header, { borderBottomColor: colors.brand.bg.border }]}>
-                        <View style={[styles.iconWrap, { backgroundColor: colors.chrome.common.primaryTint }]}>
-                            <Megaphone size={scale(20)} color={colors.chrome.primary} />
-                        </View>
                         <View style={{ flex: 1 }}>
                             <Text variant="h3" style={{ textAlign: 'left' }}>
                                 {t('heard_about_us_title', 'How did you hear about ToNikah?')}
@@ -310,13 +310,6 @@ const styles = StyleSheet.create({
         paddingHorizontal: scale(14),
         paddingBottom: scale(12),
         borderBottomWidth: StyleSheet.hairlineWidth,
-    },
-    iconWrap: {
-        width: scale(40),
-        height: scale(40),
-        borderRadius: scale(12),
-        alignItems: 'center',
-        justifyContent: 'center',
     },
     closeBtn: {
         width: scale(32),

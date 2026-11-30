@@ -42,6 +42,7 @@ interface DateWheelSheetProps {
     visible: boolean;
     onClose: () => void;
     onConfirm: (date: Date) => void;
+    onInvalidDate?: () => void;
     value?: Date | null;
     minDate: Date;
     maxDate: Date;
@@ -202,6 +203,7 @@ export function DateWheelSheet({
     visible,
     onClose,
     onConfirm,
+    onInvalidDate,
     value,
     minDate,
     maxDate,
@@ -217,10 +219,15 @@ export function DateWheelSheet({
     const valueTime = value?.getTime() ?? maximumTime;
     const clampedTime = clampToRange(Number.isFinite(valueTime) ? valueTime : maximumTime, minimumTime, maximumTime);
     const [iosDraft, setIOSDraft] = useState(() => new Date(clampedTime));
+    // Keep native display values in range, but never silently accept a corrected DOB.
+    const iosSelectionValid = useRef(valueTime === clampedTime);
 
     useEffect(() => {
-        if (visible && isIOS) setIOSDraft(new Date(clampedTime));
-    }, [visible, isIOS, clampedTime]);
+        if (visible && isIOS) {
+            setIOSDraft(new Date(clampedTime));
+            iosSelectionValid.current = valueTime === clampedTime;
+        }
+    }, [visible, isIOS, clampedTime, valueTime]);
 
     const initial = value ?? maxDate;
     const [year, setYear] = useState(initial.getFullYear());
@@ -294,8 +301,13 @@ export function DateWheelSheet({
     );
 
     const handleConfirm = () => {
+        if (isIOS && (!iosSelectionValid.current || !Number.isFinite(iosDraft.getTime())
+            || iosDraft.getTime() < minimumTime || iosDraft.getTime() > maximumTime)) {
+            onInvalidDate?.();
+            return;
+        }
         onConfirm(isIOS
-            ? new Date(clampToRange(iosDraft.getTime(), minimumTime, maximumTime))
+            ? new Date(iosDraft.getTime())
             : new Date(year, month, day));
         onClose();
     };
@@ -350,6 +362,8 @@ export function DateWheelSheet({
                                 themeVariant={isDark ? 'dark' : 'light'}
                                 textColor={palette.chrome.common.textStrong}
                                 onValueChange={(_event, date) => {
+                                    iosSelectionValid.current = Number.isFinite(date.getTime())
+                                        && date.getTime() >= minimumTime && date.getTime() <= maximumTime;
                                     if (Number.isFinite(date.getTime())) {
                                         setIOSDraft(new Date(clampToRange(date.getTime(), minimumTime, maximumTime)));
                                     }

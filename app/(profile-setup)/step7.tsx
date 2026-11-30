@@ -13,6 +13,7 @@ import { useTheme } from '@/hooks/useTheme';
 import { scale } from '@/hooks/useResponsive';
 import { ProfileSetupTokens } from '@/constants/uiTokens';
 import { profileService } from '@/lib/profileService';
+import { useProfileSetupField } from '@/hooks/useProfileSetupField';
 import { useProfileSetupStore } from '@/store/profileSetupStore';
 import { useAuthStore } from '@/store/authStore';
 import { toast } from '@/hooks/useToast';
@@ -22,11 +23,11 @@ import { apiMessage } from '@/lib/profileDisplay';
 export default function Step7() {
     const { t } = useTranslation('common');
     const { isDark } = useTheme();
-    const { setProfileData } = useProfileSetupStore();
+    const { setProfileData, profileData } = useProfileSetupStore();
     const iconColor = isDark ? '#B0B0B5' : '#7D7266';
 
-    const [smoking, setSmoking] = useState('');
-    const [alcohol, setAlcohol] = useState('');
+    const [smoking, setSmoking] = useProfileSetupField<string>('smoking', profileData.smoking || '');
+    const [alcohol, setAlcohol] = useProfileSetupField<string>('alcohol', profileData.alcohol || '');
 
     const [loading, setLoading] = useState(false);
     const [activeSheet, setActiveSheet] = useState<string | null>(null);
@@ -56,10 +57,14 @@ export default function Step7() {
 
     const handleSubmit = async () => {
         if (!validate()) return;
+        const session = useProfileSetupStore.getState();
+        if (session.saving) return;
+        session.setSaving(true);
         setLoading(true);
         try {
             const payload = { smoking, alcohol };
             const res = await profileService.updateProfile(payload);
+            if (useProfileSetupStore.getState().sessionId !== session.sessionId) return;
             if (res.success) {
                 setProfileData(payload);
                 // Keep the cached /me user in sync so reload resumes correctly
@@ -71,6 +76,7 @@ export default function Step7() {
         } catch {
             toast.show(apiMessage('server_error_default'), 'error');
         } finally {
+            if (useProfileSetupStore.getState().sessionId === session.sessionId) session.setSaving(false);
             setLoading(false);
         }
     };
@@ -95,7 +101,7 @@ export default function Step7() {
             >
                     <ProfileSetupHeader
                         step={7}
-                        title={t('step_7.title', { defaultValue: 'Lifestyle & Habits' })}
+                        title={t('step_7.title', { defaultValue: 'Lifestyle & habits' })}
                         subtitle={t('step_7.subtitle', { defaultValue: 'Help others understand your day-to-day habits and choices.' })}
                     />
 

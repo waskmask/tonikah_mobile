@@ -128,7 +128,7 @@ function setup(file = 'components/app/RootAppMenuDrawer.tsx', exported = 'RootAp
             if (name === '@/components/ui/icons/PhosphorCompat') return { PencilLine: 'PencilLine', X: 'X' };
             if (name === 'phosphor-react-native') return Object.fromEntries(['ChatText', 'CreditCard', 'GearSix', 'HandHeart', 'Plant', 'Prohibit', 'SealCheck', 'ShieldWarning', 'SignOut', 'Translate', 'User'].map(icon => [icon, icon]));
             if (name === '@/constants/typography') return { fontFamilyForText: () => 'existing-font' };
-            if (name === '@/constants/uiTokens') return { NavigationTypeTokens: { drawerTitle: {}, drawerLabel: {} } };
+            if (name === '@/constants/uiTokens') return { HeaderTokens: { minHeight: 48, paddingHorizontal: 14 }, NavigationTypeTokens: { drawerTitle: {}, drawerLabel: {} } };
             if (name === '@/constants/releaseFeatures') return { MEMBERSHIP_PURCHASES_ENABLED: false };
             throw new Error('Unexpected import: ' + name);
         },
@@ -288,10 +288,17 @@ for (const os of ['android', 'ios']) {
         assert.equal(flatten(panel.props.style).right, 0);
         f.value().closeMenu(); f.render();
         assert.equal(f.modal().props.visible, false);
+        if (os === 'ios') {
+            assert.ok(f.content(), 'retain visible content until native fade finishes');
+            const surface = f.nodes().find(node => node.type === 'View' && node.props.pointerEvents === 'none');
+            assert.ok(surface, 'closing surface cannot intercept touches');
+            assert.equal(surface.props.accessibilityElementsHidden, true);
+            assert.equal(surface.props.importantForAccessibility, 'no-hide-descendants');
+        }
+        f.finishClose();
         assert.equal(f.content(), undefined);
         assert.equal(f.find('SafeAreaProvider'), undefined);
         assert.equal(descendants(f.modal()).filter(node => node !== f.modal()).length, 0);
-        f.finishClose();
     });
 
     test(os + ': quick open and row tap before onShow waits for platform close completion and executes once', () => {
@@ -302,7 +309,7 @@ for (const os of ['android', 'ios']) {
         queue(() => f.state.routes.push('/duplicate'));
         f.render();
         assert.equal(f.modal().props.visible, false);
-        assert.equal(f.content(), undefined);
+        assert.equal(Boolean(f.content()), os === 'ios', 'only iOS retains untouchable content while fading');
         assert.deepEqual(f.state.routes, []);
         f.modal().props.onShow(); f.render();
         assert.deepEqual(f.state.routes, [], 'Late onShow must not dispatch or reopen');
@@ -388,7 +395,7 @@ for (const os of ['android', 'ios']) {
             contents.add(f.content());
             f.content().props.onCloseThenRun(() => f.state.routes.push('/language'));
             f.render();
-            assert.equal(f.content(), undefined);
+            assert.equal(Boolean(f.content()), os === 'ios');
             assert.equal(f.modal().props.visible, false);
             const before = f.state.routes.length;
             f.finishClose(); f.finishClose();

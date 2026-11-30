@@ -404,6 +404,9 @@ export default function ConversationScreen() {
     const initialPositionPendingRef = useRef(true);
     const initialFreshPositionPendingRef = useRef(true);
     const pendingAutoScrollRef = useRef(false);
+    const latestAlignmentTargetRef = useRef<string | null>(null);
+    const latestRenderedMessageIdRef = useRef('');
+    const latestAlignmentFrameRef = useRef<number | null>(null);
     const ownSendScrollMessageIdRef = useRef<string | null>(null);
     const freshMessagesLoadedRef = useRef(false);
     const readInFlightRef = useRef(false);
@@ -571,6 +574,33 @@ export default function ConversationScreen() {
     const scrollToBottom = useCallback((animated = false) => {
         listRef.current?.scrollToOffset({ offset: 0, animated });
     }, []);
+
+    // Keep initial/incoming positioning through native content and viewport layout.
+    // A manual drag cancels the target; keyboard/composer geometry is unchanged.
+    const alignLatestAfterLayout = useCallback(() => {
+        if (latestAlignmentFrameRef.current !== null) cancelAnimationFrame(latestAlignmentFrameRef.current);
+        const target = latestAlignmentTargetRef.current;
+        const conversationId = activeReadIdRef.current;
+        if (!target) return;
+        latestAlignmentFrameRef.current = requestAnimationFrame(() => {
+            latestAlignmentFrameRef.current = requestAnimationFrame(() => {
+                latestAlignmentFrameRef.current = null;
+                if (activeReadIdRef.current !== conversationId || !screenFocusedRef.current
+                    || AppState.currentState !== 'active'
+                    || latestAlignmentTargetRef.current !== target
+                    || latestRenderedMessageIdRef.current !== target) return;
+                scrollToBottom(false);
+                // Ask FlatList to re-evaluate real visibility, never assume that a
+                // successful scroll command means the message has been seen.
+                listRef.current?.recordInteraction();
+            });
+        });
+    }, [scrollToBottom]);
+
+    useEffect(() => () => {
+        latestAlignmentTargetRef.current = null;
+        if (latestAlignmentFrameRef.current !== null) cancelAnimationFrame(latestAlignmentFrameRef.current);
+    }, [id]);
 
     const markConversationSeen = useCallback(async () => {
         if (!id || id === 'new' || !pendingSeenRef.current || readInFlightRef.current) return;
@@ -873,6 +903,7 @@ export default function ConversationScreen() {
         initialPositionPendingRef.current = true;
         initialFreshPositionPendingRef.current = true;
         pendingAutoScrollRef.current = false;
+        latestAlignmentTargetRef.current = null;
         ownSendScrollMessageIdRef.current = null;
         viewableMessageIdsRef.current.clear();
         receivedAwayIdsRef.current.clear();
@@ -1021,6 +1052,7 @@ export default function ConversationScreen() {
         && String(item.message.sender) !== String(user?._id || user?.id || '')
     )?.id || null;
     const newestMessageId = invertedItems.find((item) => item.kind === 'message')?.id || '';
+    latestRenderedMessageIdRef.current = newestMessageId;
     const newestMessage = invertedItems.find((item) => item.kind === 'message');
     const ownSendIsNewest = Boolean(ownSendScrollMessageIdRef.current && newestMessage?.kind === 'message'
         && (newestMessage.message.id === ownSendScrollMessageIdRef.current
@@ -1048,16 +1080,18 @@ export default function ConversationScreen() {
         const frame = requestAnimationFrame(() => {
             if (initialPositionPendingRef.current) {
                 initialPositionPendingRef.current = false;
-                scrollToBottom(false);
+                latestAlignmentTargetRef.current = newestMessageId;
+                alignLatestAfterLayout();
             }
             if (freshMessagesLoadedRef.current && initialFreshPositionPendingRef.current) {
                 initialFreshPositionPendingRef.current = false;
-                scrollToBottom(false);
+                latestAlignmentTargetRef.current = newestMessageId;
+                alignLatestAfterLayout();
             }
             tryMarkVisibleUnreadRef.current();
         });
         return () => cancelAnimationFrame(frame);
-    }, [conversation?.unreadCount, invertedItems, messagesReady, scrollToBottom]);
+    }, [alignLatestAfterLayout, conversation?.unreadCount, invertedItems, messagesReady, newestMessageId]);
 
     useEffect(() => {
         const subscription = AppState.addEventListener('change', (state) => {
@@ -1092,13 +1126,21 @@ export default function ConversationScreen() {
         if (newestMessageId && newestMessageId !== previousId
             && (ownSendIsNewest || pendingAutoScrollRef.current || isNearBottomRef.current)) {
             pendingAutoScrollRef.current = false;
-            scrollToBottom(!ownSendIsNewest);
+            if (ownSendIsNewest) scrollToBottom(false);
+            else {
+                latestAlignmentTargetRef.current = newestMessageId;
+                alignLatestAfterLayout();
+            }
         }
-    }, [newestMessageId, ownSendIsNewest, loadingMore, messagesReady, scrollToBottom, isNearBottomRef]);
+    }, [alignLatestAfterLayout, newestMessageId, ownSendIsNewest, loadingMore, messagesReady, scrollToBottom, isNearBottomRef]);
 
     const handleReplyJump = useCallback((replyId: string) => {
         const index = invertedItemsRef.current.findIndex((entry) => entry.kind === 'message' && entry.message.id === replyId);
         if (index >= 0) {
+            latestAlignmentTargetRef.current = null;
+            initialPositionPendingRef.current = false;
+            initialFreshPositionPendingRef.current = false;
+            pendingAutoScrollRef.current = false;
             ownSendScrollMessageIdRef.current = null;
             try {
                 listRef.current?.scrollToIndex({ index, animated: true, viewPosition: 0.5 });
@@ -2258,6 +2300,7 @@ export default function ConversationScreen() {
                 <EmailVerificationModal
                     visible={isFocused}
                     onDismiss={goBackToMessages}
+                    onChangeEmail={() => router.replace('/change-email' as any)}
                     email={eligibility.email || user?.email}
                     title={t('verify_email_full_chat_title', 'Verify your email to use full chat')}
                     message={t('verify_email_full_chat_message', 'Please verify your email before opening conversations or sending messages.')}
@@ -2387,6 +2430,7 @@ export default function ConversationScreen() {
                     onLayout={(event) => {
                         const width = event.nativeEvent.layout.width;
                         setMessageAreaWidth((current) => Math.abs(current - width) < 0.5 ? current : width);
+                        alignLatestAfterLayout();
                     }}
                 >
                     <FlatList
@@ -2399,6 +2443,7 @@ export default function ConversationScreen() {
                         scrollEventThrottle={16}
                         onScroll={handleListScroll}
                         onContentSizeChange={() => {
+                            alignLatestAfterLayout();
                             if (!ownSendIsNewest) return;
                             const targetId = ownSendScrollMessageIdRef.current;
                             requestAnimationFrame(() => {
@@ -2407,6 +2452,8 @@ export default function ConversationScreen() {
                             });
                         }}
                         onScrollBeginDrag={() => {
+                            latestAlignmentTargetRef.current = null;
+                            initialPositionPendingRef.current = false;
                             ownSendScrollMessageIdRef.current = null;
                             initialFreshPositionPendingRef.current = false;
                             pendingAutoScrollRef.current = false;
@@ -3464,7 +3511,7 @@ function MessageBubbleComponent({
     onSwipeReply: (message: ChatMessage) => void;
     onReplyClick: (messageId: string) => void;
 }) {
-    const { fontScale } = useWindowDimensions();
+    const { fontScale, width: windowWidth } = useWindowDimensions();
     // Scale the iOS circle with its emoji so accessibility text cannot outgrow it.
     const reactionBadgeSize = Math.ceil(scale(24) * fontScale);
     const content = messageText(message);
@@ -3525,8 +3572,21 @@ function MessageBubbleComponent({
             .onFinalize(() => {
                 if (swipeX.value > 0) swipeX.value = withSpring(0, { damping: 20, stiffness: 270 });
             });
+        if (Platform.OS === 'ios') {
+            // Reserve the leading screen edge for native back navigation. Decide
+            // at touch-down, before the reply pan can activate; never steal it later.
+            swipe.onTouchesDown((event, manager) => {
+                'worklet';
+                const touch = event.changedTouches[0];
+                if (!touch) return;
+                const distanceFromBackEdge = uiDirection === 'rtl'
+                    ? windowWidth - touch.absoluteX
+                    : touch.absoluteX;
+                if (distanceFromBackEdge <= 30) manager.fail();
+            });
+        }
         return swipe;
-    }, [hasVoice, message, onSwipeReply, replyThreshold, swipeLimit, swipeX]);
+    }, [hasVoice, message, onSwipeReply, replyThreshold, swipeLimit, swipeX, uiDirection, windowWidth]);
 
     if (message.type === 'system') {
         const systemContent = String(message.content || '').trim().toLowerCase().replace(/\s+/g, '_');

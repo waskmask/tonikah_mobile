@@ -13,6 +13,9 @@ const sameDeps = (a, b) => a && b && a.length === b.length && a.every((value, in
 function setup({ focused = false, cached = true, meImpl, galleryImpl, partnerImpl } = {}) {
     const calls = { me: 0, gallery: 0, partner: 0, invalidations: [], queries: [] };
     const slots = [];
+    const frames = new Map();
+    let nextFrame = 0;
+    let params = {};
     const idle = new Map();
     const cache = new Map();
     const pendingEffects = [];
@@ -97,7 +100,7 @@ function setup({ focused = false, cached = true, meImpl, galleryImpl, partnerImp
             Platform: { OS: 'android' }, StyleSheet: { create: styles => styles },
             useWindowDimensions: () => ({ width: 390, height: 844 }),
         };
-        if (name === 'expo-router') return { useIsFocused: () => focused, useFocusEffect };
+        if (name === 'expo-router') return { useLocalSearchParams: () => params, useIsFocused: () => focused, useFocusEffect };
         if (name === 'react-native-safe-area-context') return { SafeAreaView: 'SafeAreaView', useSafeAreaInsets: () => ({ bottom: 24 }) };
         if (name === 'react-native-gesture-handler') return {
             GestureDetector: 'GestureDetector', Gesture: { Pan: () => {
@@ -117,7 +120,8 @@ function setup({ focused = false, cached = true, meImpl, galleryImpl, partnerImp
             useQueryClient: () => queryClient,
             useQuery: options => { calls.queries.push(options); return { data: cache.get(options.queryKey[0]) }; },
         };
-        if (name === './edit-profile') return { __esModule: true, default: EditProfileScreen };
+        if (name === '@/components/profile/ProfileEditor') return { __esModule: true, default: EditProfileScreen };
+        if (name === '@/components/profile/HeardAboutUsProfilePrompt') return { HeardAboutUsProfilePrompt: 'HeardAboutUsProfilePrompt' };
         if (name === '@/components/profile/UserProfileView') return { UserProfileView };
         if (name === '@/components/ui/Text') return { Text: 'Text' };
         if (name === '@/components/dev/DevRenderProfiler') return { DevRenderProfiler: 'DevRenderProfiler' };
@@ -137,7 +141,10 @@ function setup({ focused = false, cached = true, meImpl, galleryImpl, partnerImp
     const compiled = ts.transpileModule(source, { compilerOptions: {
         module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true,
     } }).outputText;
-    const context = { exports: {}, require: resolve };
+    const context = { exports: {}, require: resolve, __DEV__: false, performance,
+        requestAnimationFrame: callback => { frames.set(++nextFrame, callback); return nextFrame; },
+        cancelAnimationFrame: id => frames.delete(id),
+    };
     vm.runInNewContext(compiled, context, { filename: 'profile.tsx' });
     const Component = context.exports.default;
     const render = () => {
@@ -146,12 +153,14 @@ function setup({ focused = false, cached = true, meImpl, galleryImpl, partnerImp
             assert.ok(++passes < 30, 'effects should converge');
             dirty = false; cursor = 0; tree = Component();
             pendingEffects.splice(0).forEach(effect => effect());
-        } while (dirty);
+            const batch = [...frames.values()]; frames.clear(); batch.forEach(callback => callback());
+        } while (dirty || frames.size);
     };
     const findMemo = original => descendants(tree).find(node => node.type?.type === original);
     render();
     return {
         calls, idle, queryClient,
+        requestEditor(request) { params = request; render(); },
         render,
         editor: () => findMemo(EditProfileScreen),
         preview: () => findMemo(UserProfileView),
@@ -184,10 +193,10 @@ test('off-focus prefetch mounts neither editor nor preview and does not fetch pr
     }
 });
 
-test('first focus mounts memoized editor immediately and preserves its React identity/key across blur and preview', async () => {
+test('first focus mounts memoized editor after loading frames and preserves its React identity/key across blur and preview', async () => {
     const f = setup(); f.focus();
     const first = f.editor();
-    assert.ok(first); assert.equal(first.props.active, true); assert.equal(first.props.embedded, true);
+    assert.ok(first); assert.equal(first.props.active, true);
     assert.equal(first.key, '0'); assert.equal(first.type.$$typeof, React.memo(() => null).$$typeof);
     assert.equal(f.calls.me, 0, 'cached network work stays deferred');
     f.blur();
@@ -326,5 +335,24 @@ test('partner preferences fetch only in focused Preview and pending work cancels
     assert.equal(f.preview().props.initialProfile.partner_preference.ageMin, 25);
     f.mode('edit'); f.mode('preview'); await f.flushIdle();
     assert.equal(f.calls.partner, 1, 'cached preferences do not refetch');
+    f.unmount();
+});
+
+
+test('company shortcut selects Edit without another route and is consumed once', () => {
+    const f = setup({ focused: true });
+    f.mode('preview');
+    const editor = f.editor();
+    f.requestEditor({ openEditor: 'company', editRequest: 'first' });
+    assert.equal(f.editor().props.active, true);
+    assert.equal(f.editor().type, editor.type);
+    assert.equal(f.editor().key, editor.key);
+    assert.equal(f.editor().props.openEditor, 'company');
+    f.editor().props.onEditorHandled(); f.render();
+    assert.equal(f.editor().props.editRequest, undefined);
+    f.blur(); f.focus();
+    assert.equal(f.editor().props.editRequest, undefined);
+    f.requestEditor({ openEditor: 'company', editRequest: 'second' });
+    assert.equal(f.editor().props.editRequest, 'second');
     f.unmount();
 });

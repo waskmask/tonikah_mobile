@@ -1,4 +1,4 @@
-import { calculateAge, cleanProfileMultilineText, cleanProfileText, displayText, listText, profileImage, translateCountry, translateNamespace } from '@/lib/profileDisplay';
+import { calculateAge, cleanProfileMultilineText, cleanProfileText, displayText, listText, profileImage, translateCountry, translateNamespace, translateNationality, translateDesignation } from '@/lib/profileDisplay';
 import { nationalityFlag } from '@/lib/nationalityFlag';
 
 export type GalleryLike = {
@@ -160,14 +160,14 @@ export function profileTags(profile: any) {
         ? profile.nationality
             .slice(0, 2)
             .map((item: any) => {
-                const label = translateCountry(scalar(item));
+                const label = translateNationality(item);
                 const flag = nationalityFlag(item);
                 return [flag, label].filter(Boolean).join('\u00A0');
             })
             .filter(Boolean)
-            .join(' · ')
+            .join('\u2004–\u2004')
         : '';
-    const designation = translateNamespace('designations', scalar(profile?.designation?.label || profile?.designation));
+    const designation = translateDesignation(profile?.designation, profile?.gender);
     const education = displayText(scalar(profile?.education?.label || profile?.education));
     const ethnic = Array.isArray(profile?.ethnic_group)
         ? profile.ethnic_group.map((item: any) => translateNamespace('ethnic_group', scalar(item))).filter(Boolean).join(', ')
@@ -182,7 +182,7 @@ export function profileTags(profile: any) {
 
 export function profileSummaryLine(profile: any) {
     return listText([
-        displayText(profile?.designation?.label || profile?.designation),
+        translateDesignation(profile?.designation, profile?.gender),
         displayText(profile?.education?.label || profile?.education),
         ...(profile?.languages_spoken || []).map(displayText),
     ]);

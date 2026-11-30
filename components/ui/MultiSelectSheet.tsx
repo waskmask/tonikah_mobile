@@ -11,6 +11,9 @@ import {
     Platform,
     Dimensions,
     ActivityIndicator,
+    Animated as NativeAnimated,
+    Easing as NativeEasing,
+    useWindowDimensions,
 } from 'react-native';
 import BottomSheet, {
     BottomSheetBackdrop,
@@ -23,6 +26,7 @@ import Animated, { Easing, FadeIn, SlideInDown, SlideInLeft, SlideInRight } from
 import { Text } from './Text';
 import { Skeleton } from './Skeleton';
 import { GradientButton } from './GradientButton';
+import { useReducedMotion } from '@/hooks/useReducedMotion';
 import { useTheme } from '@/hooks/useTheme';
 import { useLanguage } from '@/hooks/useLanguage';
 import { useColors } from '@/hooks/useColors';
@@ -50,6 +54,8 @@ interface MultiSelectSheetProps {
     searchEnabled?: boolean;
     searchPlaceholder?: string;
     presentation?: 'sheet' | 'drawer';
+    /** Opt in to matching horizontal opening/closing transitions. */
+    drawerAnimation?: 'default' | 'slide';
     loading?: boolean;
     error?: boolean;
     onRetry?: () => void;
@@ -74,6 +80,7 @@ export function MultiSelectSheet({
     searchEnabled = true,
     searchPlaceholder = 'Search...',
     presentation,
+    drawerAnimation = 'default',
     loading = false,
     error = false,
     onRetry,
@@ -91,7 +98,51 @@ export function MultiSelectSheet({
     const resolvedPresentation = presentation ?? (searchEnabled ? 'drawer' : 'sheet');
     const isDrawer = resolvedPresentation === 'drawer';
     const isAndroidDrawer = Platform.OS === 'android' && isDrawer;
-    const DrawerPanel = isAndroidDrawer ? View : Animated.View;
+    const slideDrawer = isDrawer && drawerAnimation === 'slide';
+    const reduceMotion = useReducedMotion();
+    const { width } = useWindowDimensions();
+    const slideOffset = isRTL ? -width : width;
+    const slideX = React.useRef(new NativeAnimated.Value(slideOffset)).current;
+    const closingRef = React.useRef(false);
+    const [closing, setClosing] = useState(false);
+    const DrawerTransition = slideDrawer ? NativeAnimated.View : View;
+    const DrawerPanel = isAndroidDrawer || slideDrawer ? View : Animated.View;
+    React.useEffect(() => {
+        if (!visible) {
+            slideX.stopAnimation();
+            closingRef.current = false;
+            setClosing(false);
+        }
+        return () => slideX.stopAnimation();
+    }, [visible, slideX]);
+
+    const openDrawer = () => {
+        if (!slideDrawer || closingRef.current) return;
+        slideX.setValue(reduceMotion ? 0 : slideOffset);
+        NativeAnimated.timing(slideX, {
+            toValue: 0,
+            duration: reduceMotion ? 0 : 220,
+            easing: NativeEasing.bezier(0.32, 0.72, 0, 1),
+            useNativeDriver: true,
+        }).start();
+    };
+
+    // Keep the native Modal mounted until the exit completes. No timeout:
+    // interruption/unmount cancels the callback instead of confirming stale data.
+    const closeDrawer = (complete: () => void) => {
+        if (closingRef.current) return;
+        if (!slideDrawer) { complete(); return; }
+        closingRef.current = true;
+        setClosing(true);
+        NativeAnimated.timing(slideX, {
+            toValue: reduceMotion ? 0 : slideOffset,
+            duration: reduceMotion ? 0 : 220,
+            easing: NativeEasing.bezier(0.32, 0.72, 0, 1),
+            useNativeDriver: true,
+        }).start(({ finished }) => {
+            if (finished) complete();
+        });
+    };
     const DrawerSafeAreaProvider = isAndroidDrawer ? SafeAreaProvider : React.Fragment;
     const DrawerSafeAreaView = isAndroidDrawer ? SafeAreaView : React.Fragment;
     const [keyboardVisible, setKeyboardVisible] = useState(false);
@@ -177,16 +228,20 @@ export function MultiSelectSheet({
 
     const handleDone = () => {
         dismissSearchKeyboard();
-        onConfirm(localSelected);
-        onClose();
-        setSearch('');
+        closeDrawer(() => {
+            onConfirm(localSelected);
+            onClose();
+            setSearch('');
+        });
     };
 
     const handleClose = () => {
         dismissSearchKeyboard();
-        setLocalSelected(initialSelected); // Reset on cancel
-        onClose();
-        setSearch('');
+        closeDrawer(() => {
+            setLocalSelected(initialSelected); // Reset on cancel
+            onClose();
+            setSearch('');
+        });
     };
 
     const renderBackdrop = useCallback(
@@ -234,8 +289,8 @@ export function MultiSelectSheet({
         <View style={styles.skeletonList} pointerEvents="none">
             {[0, 1, 2].map((index) => (
                 <View key={index} style={styles.skeletonRow}>
-                    <Skeleton height={scale(20)} width={scale(20)} borderRadius={scale(6)} />
                     <Skeleton height={scale(16)} width={`${68 - index * 8}%`} borderRadius={scale(6)} />
+                    <Skeleton height={scale(20)} width={scale(20)} borderRadius={scale(6)} />
                 </View>
             ))}
         </View>
@@ -345,6 +400,16 @@ export function MultiSelectSheet({
                                             isChecked && { backgroundColor: palette.chrome.common.primaryTint },
                                         ]}
                                     >
+                                        <Text
+                                            variant="body"
+                                            style={[
+                                                styles.optionLabel,
+                                                { color: palette.brand.text.body, textAlign: isRTL ? 'right' : 'left' },
+                                                isChecked && { color: palette.chrome.primary },
+                                            ]}
+                                        >
+                                            {item.label}
+                                        </Text>
                                         <View
                                             style={[
                                                 styles.checkbox,
@@ -358,16 +423,6 @@ export function MultiSelectSheet({
                                                 <Check size={scale(12)} color={palette.chrome.common.inverseText} weight="bold" style={styles.checkboxCheck} />
                                             )}
                                         </View>
-                                        <Text
-                                            variant="body"
-                                            style={[
-                                                styles.optionLabel,
-                                                { color: palette.brand.text.body, textAlign: 'left' },
-                                                isChecked && { color: palette.chrome.primary },
-                                            ]}
-                                        >
-                                            {item.label}
-                                        </Text>
                                     </Pressable>
                                 );
                             }}
@@ -396,9 +451,10 @@ export function MultiSelectSheet({
     return (
         <Modal
             visible={visible}
-            transparent={!isAndroidDrawer}
+            transparent={slideDrawer || !isAndroidDrawer}
             backdropColor={palette.chrome.common.card}
-            animationType={isAndroidDrawer ? 'fade' : 'none'}
+            animationType={isAndroidDrawer && !slideDrawer ? 'fade' : 'none'}
+            onShow={slideDrawer ? openDrawer : undefined}
             statusBarTranslucent
             navigationBarTranslucent
             hardwareAccelerated
@@ -407,8 +463,15 @@ export function MultiSelectSheet({
             <GestureHandlerRootView style={[
                 isDrawer ? styles.drawerOverlay : styles.modalRoot,
                 { direction: isRTL ? 'rtl' : 'ltr' },
-                isAndroidDrawer && { backgroundColor: palette.chrome.common.card },
+                isAndroidDrawer && !slideDrawer && { backgroundColor: palette.chrome.common.card },
             ]}>
+                <DrawerTransition
+                    pointerEvents={closing ? 'none' : 'auto'}
+                    style={[styles.drawerWrapper, slideDrawer && {
+                        backgroundColor: palette.chrome.common.card,
+                        transform: [{ translateX: slideX }],
+                    }]}
+                >
                 <DrawerSafeAreaProvider>
                 <DrawerSafeAreaView {...(isAndroidDrawer ? { style: styles.drawerWrapper, edges: ['top', 'bottom', 'left', 'right'] as const } : {})}>
                 {!isDrawer && (
@@ -422,7 +485,7 @@ export function MultiSelectSheet({
                     pointerEvents="box-none"
                 >
                     <DrawerPanel
-                        {...(isAndroidDrawer ? {} : { entering: isDrawer
+                        {...(isAndroidDrawer || slideDrawer ? {} : { entering: isDrawer
                                 ? drawerEntering
                                 : SlideInDown.duration(220).easing(Easing.bezier(0.32, 0.72, 0, 1)) })}
                         style={[
@@ -541,6 +604,19 @@ export function MultiSelectSheet({
                                             },
                                         ]}
                                     >
+                                        <Text
+                                            variant="body"
+                                            style={[
+                                                styles.optionLabel,
+                                                {
+                                                    color: palette.brand.text.body,
+                                                    textAlign: isRTL ? 'right' : 'left',
+                                                },
+                                                isChecked && { color: palette.chrome.primary },
+                                            ]}
+                                        >
+                                            {item.label}
+                                        </Text>
                                         <View
                                             style={[
                                                 styles.checkbox,
@@ -558,19 +634,6 @@ export function MultiSelectSheet({
                                                 <Check size={scale(12)} color={palette.chrome.common.inverseText} weight="bold" style={styles.checkboxCheck} />
                                             )}
                                         </View>
-                                        <Text
-                                            variant="body"
-                                            style={[
-                                                styles.optionLabel,
-                                                {
-                                                    color: palette.brand.text.body,
-                                                    textAlign: 'left',
-                                                },
-                                                isChecked && { color: palette.chrome.primary },
-                                            ]}
-                                        >
-                                            {item.label}
-                                        </Text>
                                     </Pressable>
                                 );
                             }}
@@ -628,6 +691,7 @@ export function MultiSelectSheet({
                 </KeyboardAvoidingView>
                 </DrawerSafeAreaView>
                 </DrawerSafeAreaProvider>
+                </DrawerTransition>
             </GestureHandlerRootView>
         </Modal>
     );

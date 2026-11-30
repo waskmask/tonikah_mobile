@@ -8,7 +8,7 @@ assert.equal(sanitizeAuthReturnPath('/verifications'), '/verifications');
 assert.equal(sanitizeAuthReturnPath('/phone-verification'), '/phone-verification');
 assert.equal(sanitizeAuthReturnPath('/settings'), '/settings');
 assert.equal(sanitizeAuthReturnPath('/blocked-users'), '/blocked-users');
-assert.equal(sanitizeAuthReturnPath('/edit-profile'), '/edit-profile');
+assert.equal(sanitizeAuthReturnPath('/edit-profile'), '/profile');
 assert.equal(sanitizeAuthReturnPath('/hobbies-faith'), '/hobbies-faith');
 assert.equal(sanitizeAuthReturnPath('/language'), '/language');
 assert.equal(sanitizeAuthReturnPath('/memberships'), '/memberships');

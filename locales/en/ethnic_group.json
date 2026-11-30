@@ -34,7 +34,7 @@
   "filipino": "Filipino",
   "finnish": "Finnish",
   "guinean": "Guinean",
-  "gujrati": "Gujrati",
+  "gujrati": "Gujarati",
   "hausa": "Hausa",
   "hazara": "Hazara",
   "hispanic": "Hispanic",
@@ -53,7 +53,7 @@
   "khaleeji": "Khaleeji",
   "korean": "Korean",
   "kosovar": "Kosovar",
-  "kurd": "Kurd",
+  "kurd": "Kurdish",
   "kuwaiti": "Kuwaiti",
   "kyrgyz": "Kyrgyz",
   "latino": "Latino",
@@ -67,7 +67,7 @@
   "malian": "Malian",
   "melanesian": "Melanesian",
   "middle_eastern": "Middle Eastern",
-  "mixed_other": "Mixed Other",
+  "mixed_other": "Mixed / Other",
   "moroccan": "Moroccan",
   "native_american": "Native American",
   "nepali": "Nepali",
@@ -103,9 +103,9 @@
   "turkish": "Turkish",
   "turkmen": "Turkmen",
   "uyghur": "Uyghur",
-  "uzbeki": "Uzbeki",
+  "uzbeki": "Uzbek",
   "vietnamese": "Vietnamese",
   "west_african": "West African",
   "western_european": "Western European",
-  "yemeni": "Yemenite"
+  "yemeni": "Yemeni"
 }
