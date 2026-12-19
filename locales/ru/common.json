@@ -2417,5 +2417,7 @@
   "skip_profile": "Пропустить профиль",
   "support_open_failed": "Не удалось открыть поддержку. Попробуйте ещё раз.",
   "message_minimum_characters": "Минимум {{min}} символов",
-  "message_minimum_progress": "{{count}}/{{min}} символов"
+  "message_minimum_progress": "{{count}}/{{min}} символов",
+  "profile_visit_outgoing": "Вы посещали",
+  "profile_visit_incoming": "Посетил(а) ваш профиль"
 }

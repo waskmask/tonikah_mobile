@@ -2409,5 +2409,7 @@
   "skip_profile": "Lewati profil",
   "support_open_failed": "Bantuan tidak dapat dibuka. Coba lagi.",
   "message_minimum_characters": "Minimal {{min}} karakter",
-  "message_minimum_progress": "{{count}}/{{min}} karakter"
+  "message_minimum_progress": "{{count}}/{{min}} karakter",
+  "profile_visit_outgoing": "Anda telah berkunjung",
+  "profile_visit_incoming": "Telah mengunjungi profil Anda"
 }

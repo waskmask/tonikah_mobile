@@ -24,6 +24,9 @@ const withPhoneOnlyAndroid = (config) =>
     });
 
 module.exports = ({ config }) => {
+    const appLinkHost = process.env.EXPO_PUBLIC_APP_ENV === 'prod'
+        ? 'www.tonikah.com'
+        : 'dev.tonikah.com';
     return {
         ...config,
         extra: {
@@ -67,6 +70,10 @@ module.exports = ({ config }) => {
         ],
         ios: {
             ...config.ios,
+            associatedDomains: [...new Set([
+                ...(config.ios?.associatedDomains || []),
+                `applinks:${appLinkHost}`,
+            ])],
             ...(hasIosGoogleServicesFile ? { googleServicesFile: iosGoogleServicesPath } : {}),
             infoPlist: {
                 ...config.ios?.infoPlist,
@@ -81,6 +88,18 @@ module.exports = ({ config }) => {
         },
         android: {
             ...config.android,
+            intentFilters: [
+                ...(config.android?.intentFilters || []),
+                {
+                    action: 'VIEW',
+                    autoVerify: true,
+                    category: ['BROWSABLE', 'DEFAULT'],
+                    data: [
+                        { scheme: 'https', host: appLinkHost, path: '/open' },
+                        { scheme: 'https', host: appLinkHost, path: '/open/' },
+                    ],
+                },
+            ],
             ...(hasGoogleServicesFile ? { googleServicesFile: googleServicesPath } : {}),
             softwareKeyboardLayoutMode: 'resize',
             permissions: [...new Set([

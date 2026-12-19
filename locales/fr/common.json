@@ -2409,5 +2409,7 @@
   "skip_profile": "Passer ce profil",
   "support_open_failed": "Impossible d'ouvrir l'assistance. Réessayez.",
   "message_minimum_characters": "Minimum {{min}} caractères",
-  "message_minimum_progress": "{{count}}/{{min}} caractères"
+  "message_minimum_progress": "{{count}}/{{min}} caractères",
+  "profile_visit_outgoing": "Profil consulté",
+  "profile_visit_incoming": "A consulté votre profil"
 }

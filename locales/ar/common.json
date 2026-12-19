@@ -2425,5 +2425,7 @@
   "skip_profile": "تخطي الملف",
   "support_open_failed": "تعذّر فتح الدعم. حاول مجددًا.",
   "message_minimum_characters": "الحد الأدنى {{min}} حرفًا",
-  "message_minimum_progress": "{{count}}/{{min}} حرفًا"
+  "message_minimum_progress": "{{count}}/{{min}} حرفًا",
+  "profile_visit_outgoing": "سبق أن زرته",
+  "profile_visit_incoming": "زار ملفك الشخصي"
 }

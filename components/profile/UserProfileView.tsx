@@ -1,3 +1,4 @@
+import { isRecentProfileVisit } from "@/lib/profileVisit";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
     ActivityIndicator,
@@ -21,6 +22,7 @@ import Animated, {
     withTiming,
 } from 'react-native-reanimated';
 import { Image } from 'expo-image';
+import { CrownSimple } from 'phosphor-react-native';
 import { GlassView, isGlassEffectAPIAvailable, isLiquidGlassAvailable } from 'expo-glass-effect';
 import * as Haptics from 'expo-haptics';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -57,7 +59,6 @@ import {
     ShieldCheck,
     Shirt,
     Signpost,
-    Sparkles,
     Users,
     Wine,
     X,
@@ -1003,6 +1004,8 @@ export function UserProfileView({
                     countryFlag={countryFlag}
                     verification={verification}
                     activeMembership={activeMembership}
+                    visited={!previewOnly && detailReady && !isOwnProfile && !publicPreview && isRecentProfileVisit(profile?.i_visited)}
+                    visitedYou={!previewOnly && detailReady && !isOwnProfile && !publicPreview && isRecentProfileVisit(profile?.they_visited_me)}
                     profileManagerLabel={formatProfileManagerBadge(profile?.profile_manager)}
                     profileManager={profile?.profile_manager}
                     onOpenPhoto={openPhoto}
@@ -1681,6 +1684,8 @@ function ProfileGallery({
     countryFlag,
     verification,
     activeMembership,
+    visited,
+    visitedYou,
     profileManagerLabel,
     profileManager,
     onOpenPhoto,
@@ -1705,6 +1710,8 @@ function ProfileGallery({
     countryFlag: string;
     verification: ProfileVerificationFlags;
     activeMembership: boolean;
+    visited: boolean;
+    visitedYou: boolean;
     profileManagerLabel?: string | null;
     profileManager?: string | null;
     onOpenPhoto: (index: number) => void;
@@ -1799,7 +1806,15 @@ function ProfileGallery({
                 })}
             </GHScrollView>
             <LinearGradient colors={['rgba(16, 16, 17,0.02)', 'rgba(16, 16, 17,0.72)']} style={styles.galleryGradient} pointerEvents="none" />
-            <View style={styles.galleryBadges}>
+            <View pointerEvents="none" style={{ position: 'absolute', top: scale(14), left: appIsRTL ? scale(58) : scale(14), right: appIsRTL ? scale(14) : scale(58), flexDirection: appIsRTL ? 'row-reverse' : 'row', alignItems: 'center', flexWrap: 'wrap', gap: 4 }}>
+                {activeMembership ? <View accessible accessibilityLabel={t('premium_member', 'Premium member')}><CrownSimple size={28} color="#fbbf24" weight="fill" /></View> : null}
+                {([['profile_visit_outgoing', visited], ['profile_visit_incoming', visitedYou]] as const).map(([key, visible]) => visible ? (
+                    <View key={key} style={{ maxWidth: '100%', borderRadius: 16, paddingHorizontal: 10, paddingVertical: 5, backgroundColor: 'rgba(0,0,0,0.60)' }}>
+                        <Text style={{ color: '#fff', fontSize: 12, textAlign: appIsRTL ? 'right' : 'left', writingDirection: appIsRTL ? 'rtl' : 'ltr' }}>{t(key)}</Text>
+                    </View>
+                ) : null)}
+            </View>
+            <View style={[styles.galleryBadges, appIsRTL ? { right: undefined, left: scale(14) } : null]}>
                 {photos.length > 0 ? (
                     <View style={styles.photoCount}>
                         <Text variant="caption" style={{ color: palette.chrome.common.inverseText }}>{photos.length}</Text>
@@ -1807,14 +1822,8 @@ function ProfileGallery({
                 ) : null}
             </View>
             <View style={styles.galleryIdentity} pointerEvents="box-none">
-                {(activeMembership || showPrivateBadge || profileManagerLabel) ? (
+                {(showPrivateBadge || profileManagerLabel) ? (
                     <View style={[styles.trustRow, { flexDirection: 'row' }]} pointerEvents="box-none">
-                        {activeMembership ? (
-                            <TrustChip
-                                icon={<Sparkles size={scale(13)} color={palette.chrome.common.inverseText} />}
-                                label={t('badge_member', 'Member')}
-                            />
-                        ) : null}
                         {profileManagerLabel ? <ProfileManagerBadge label={profileManagerLabel} profileName={name} manager={profileManager} onDark /> : null}
                         {showPrivateBadge ? (
                             <TrustChip

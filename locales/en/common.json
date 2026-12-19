@@ -2409,5 +2409,7 @@
   "skip_profile": "Skip profile",
   "support_open_failed": "Could not open support. Please try again.",
   "message_minimum_characters": "Minimum {{min}} characters",
-  "message_minimum_progress": "{{count}}/{{min}} characters"
+  "message_minimum_progress": "{{count}}/{{min}} characters",
+  "profile_visit_outgoing": "You visited",
+  "profile_visit_incoming": "Visited your profile"
 }

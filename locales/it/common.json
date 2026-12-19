@@ -2409,5 +2409,7 @@
   "skip_profile": "Salta profilo",
   "support_open_failed": "Impossibile aprire l'assistenza. Riprova.",
   "message_minimum_characters": "Minimo {{min}} caratteri",
-  "message_minimum_progress": "{{count}}/{{min}} caratteri"
+  "message_minimum_progress": "{{count}}/{{min}} caratteri",
+  "profile_visit_outgoing": "Profilo visitato",
+  "profile_visit_incoming": "Ha visitato il tuo profilo"
 }

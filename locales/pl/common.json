@@ -2417,5 +2417,7 @@
   "skip_profile": "Pomiń profil",
   "support_open_failed": "Nie udało się otworzyć pomocy. Spróbuj ponownie.",
   "message_minimum_characters": "Minimum {{min}} znaków",
-  "message_minimum_progress": "{{count}}/{{min}} znaków"
+  "message_minimum_progress": "{{count}}/{{min}} znaków",
+  "profile_visit_outgoing": "Odwiedzony profil",
+  "profile_visit_incoming": "Odwiedzono Twój profil"
 }

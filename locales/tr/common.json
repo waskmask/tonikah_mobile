@@ -2409,5 +2409,7 @@
   "skip_profile": "Profili geç",
   "support_open_failed": "Destek açılamadı. Lütfen tekrar deneyin.",
   "message_minimum_characters": "En az {{min}} karakter",
-  "message_minimum_progress": "{{count}}/{{min}} karakter"
+  "message_minimum_progress": "{{count}}/{{min}} karakter",
+  "profile_visit_outgoing": "Ziyaret ettiniz",
+  "profile_visit_incoming": "Profilinizi ziyaret etti"
 }
