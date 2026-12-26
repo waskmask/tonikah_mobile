@@ -14,6 +14,7 @@ import { MediaGuidelinesModal } from '@/components/app/MediaGuidelinesModal';
 import { galleryService, GalleryItem, GalleryPrivacy, GalleryResponse } from '@/lib/galleryService';
 import { hasQualifiedGalleryImage, isQualifiedGalleryImage } from '@/lib/galleryQualification';
 import { apiMessage, t } from '@/lib/profileDisplay';
+import { isAllowedPickedPhoto } from '@/lib/photoUpload';
 import { useTheme } from '@/hooks/useTheme';
 import { useColors } from '@/hooks/useColors';
 import { useLanguage } from '@/hooks/useLanguage';
@@ -224,7 +225,13 @@ export function ProfileMediaEditor({
         setSourceSlot(slotIndex);
     };
 
-    const startCrop = (slotIndex: number, asset: ImagePicker.ImagePickerAsset) => {
+    const startCrop = async (slotIndex: number, asset: ImagePicker.ImagePickerAsset) => {
+        const allowed = await isAllowedPickedPhoto(asset);
+        if (!mountedRef.current) return;
+        if (!allowed) {
+            showToast(t('img_validation_failed', 'Choose a JPEG, PNG, WebP, AVIF, HEIC or HEIF image.'), 'error');
+            return;
+        }
         if (asset.fileSize && asset.fileSize > GALLERY_SOURCE_MAX_BYTES) {
             showToast(t('max_15mb_each', 'Image must not exceed 15MB'), 'error');
             return;
@@ -236,10 +243,12 @@ export function ProfileMediaEditor({
         const result = await ImagePicker.launchImageLibraryAsync({
             mediaTypes: ['images'],
             quality: 1,
+            allowsEditing: false,
+            preferredAssetRepresentationMode: ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Current,
             allowsMultipleSelection: false,
         });
         if (!mountedRef.current || result.canceled || !result.assets?.[0]?.uri) return;
-        startCrop(slotIndex, result.assets[0]);
+        await startCrop(slotIndex, result.assets[0]);
     };
 
     const captureWithCamera = async (slotIndex: number) => {
@@ -254,7 +263,7 @@ export function ProfileMediaEditor({
             quality: 1,
         });
         if (!mountedRef.current || result.canceled || !result.assets?.[0]?.uri) return;
-        startCrop(slotIndex, result.assets[0]);
+        await startCrop(slotIndex, result.assets[0]);
     };
 
     const handleSourceDismiss = () => {

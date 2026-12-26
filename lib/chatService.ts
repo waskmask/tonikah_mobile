@@ -60,6 +60,7 @@ export type MessageReaction = {
 
 export type MessageMedia = {
     localUri?: string;
+    expiresAt?: number;
     url?: string;
     key?: string;
     mime?: string;
@@ -213,6 +214,13 @@ export const chatService = {
         return res as SendMessageResponse;
     },
     uploadMedia: (body: FormData): Promise<MediaUploadResponse> => api.postFormData('/chat/media/upload', body),
+    refreshImage: async (messageId: string, key: string): Promise<MessageMedia & { url: string }> => {
+        const res: MediaUploadResponse = await api.get(`/chat/media/image/${encodeURIComponent(messageId)}`);
+        if (!res.success || res.media?.key !== key || res.media.viewOnce || !res.media.url) {
+            throw new Error('image_unavailable');
+        }
+        return { ...res.media, url: res.media.url };
+    },
     fetchViewOnce: (messageId: string): Promise<ApiResponse<{ url: string; expiresIn: number }> & { url?: string; expiresIn?: number }> =>
         api.get(`/chat/media/view-once/${encodeURIComponent(messageId)}`),
     markViewOnceViewed: (messageId: string): Promise<ApiResponse<{ viewedAt: string }> & { viewedAt?: string }> =>

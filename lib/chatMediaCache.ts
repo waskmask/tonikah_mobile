@@ -1,5 +1,5 @@
 import * as FileSystem from 'expo-file-system/legacy';
-import { MessageMedia } from '@/lib/chatService';
+import type { MessageMedia } from '@/lib/chatService';
 
 const ROOT_DIR = `${FileSystem.documentDirectory || ''}chat-media/`;
 const MAX_CACHE_BYTES = 200 * 1024 * 1024;
@@ -14,6 +14,7 @@ type CacheInput = {
     media?: MessageMedia | null;
     url?: string | null;
     kind?: 'image' | 'voice' | 'file';
+    refreshImage?: (messageId: string, key: string) => Promise<{ url: string }>;
 };
 
 function safePart(value?: string | null) {
@@ -124,7 +125,20 @@ export async function cacheChatMedia(input: CacheInput) {
         const temporaryUri = `${fileUri}.download`;
         await FileSystem.deleteAsync(temporaryUri, { idempotent: true }).catch(() => undefined);
         try {
-            const downloaded = await FileSystem.downloadAsync(remoteUri, temporaryUri);
+            const messageId = input.messageId;
+            const key = input.media?.key;
+            const refreshImage = input.refreshImage;
+            const refresh = input.kind === 'image' && messageId && key && refreshImage
+                ? () => refreshImage(messageId, key)
+                : null;
+            const expired = (input.media?.expiresAt ?? Infinity) <= Date.now() + 15000;
+            const source = expired && refresh ? (await refresh()).url : remoteUri;
+            let downloaded = await FileSystem.downloadAsync(source, temporaryUri);
+            if (!expired && refresh && [401, 403].includes(downloaded.status)) {
+                await FileSystem.deleteAsync(temporaryUri, { idempotent: true });
+                const renewed = await refresh();
+                downloaded = await FileSystem.downloadAsync(renewed.url, temporaryUri);
+            }
             if (downloaded.status < 200 || downloaded.status >= 300) throw new Error('download_failed');
             if (generationFor(fileUri) !== generation) throw new Error('cache_invalidated');
             await FileSystem.moveAsync({ from: temporaryUri, to: fileUri });

@@ -7,7 +7,7 @@ import Animated, { runOnJS, useAnimatedReaction, useAnimatedStyle, useSharedValu
 import { RefreshCw, X } from '@/components/ui/icons/PhosphorCompat';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { cacheChatMedia } from '@/lib/chatMediaCache';
-import type { MessageMedia } from '@/lib/chatService';
+import { chatService, type MessageMedia } from '@/lib/chatService';
 import { t } from '@/lib/profileDisplay';
 
 export type ChatImagePreview = {
@@ -56,6 +56,7 @@ export function ChatImageLightbox({ preview, onClose, onCached }: { preview: Cha
             messageId: preview.messageId,
             media: preview.media,
             kind: 'image',
+            refreshImage: chatService.refreshImage,
         }).then(({ uri }) => {
             if (active) {
                 setFullReady(false);

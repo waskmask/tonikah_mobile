@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import type { ChatMessage } from '../lib/chatService';
-import { mergeChatMessageMedia } from '../lib/chatMessageMedia';
+import { chatImageResize, chatUploadError, mergeChatMessageMedia } from '../lib/chatMessageMedia';
 import { waveformPeaks } from '../lib/chatWaveform';
 import {
     claimChatAudioPlayback,
@@ -10,6 +10,26 @@ import {
     stopAllChatAudioPlayback,
     stopChatAudioPlaybackForMessage,
 } from '../lib/chatAudioPlayback';
+
+assert.deepEqual(chatImageResize(900, 2400), { height: 1200 });
+assert.deepEqual(chatImageResize(2400, 900), { width: 1200 });
+assert.equal(chatImageResize(80, 1200), null);
+assert.equal(chatImageResize(), null);
+for (const response of [
+    { status: 413, message: 'invalid_json' },
+    { status: '413' },
+    { error: { code: 'file_too_large' } },
+    { error: { code: '413', message: 'Request Entity Too Large' } },
+    { status: 413, error: { code: 413 } },
+    { message: 'file_too_large' },
+]) {
+    assert.equal(chatUploadError(response, 'image'), 'photo_upload_too_large');
+    assert.equal(chatUploadError(response, 'voice'), 'voice_upload_too_large');
+}
+assert.equal(chatUploadError({ message: 'image_processing_busy' }, 'image'), 'image_processing_busy');
+assert.equal(chatUploadError({ message: 'voice_upload_busy' }, 'voice'), 'image_processing_busy');
+assert.equal(chatUploadError({ message: 'network_error', status: 0 }, 'image'), null);
+assert.equal(chatUploadError({ code: 'MEMBERSHIP_REQUIRED' }, 'image'), null);
 
 const base: ChatMessage = {
     id: 'message-1',

@@ -48,6 +48,7 @@ import {
     normalizeConversation,
 } from '@/lib/chatService';
 import { apiMessage, profileAvatarImage, t } from '@/lib/profileDisplay';
+import { isAllowedPickedPhoto } from '@/lib/photoUpload';
 import { ConversationAvatar } from '@/components/chat/ConversationAvatar';
 import { useAuthStore } from '@/store/authStore';
 import { useEmailVerificationGuard } from '@/hooks/useEmailVerificationGuard';
@@ -89,7 +90,7 @@ import { scale } from '@/hooks/useResponsive';
 import { fontFamilyForText, Typography } from '@/constants/typography';
 import { cacheChatMedia, clearChatMediaCache, deleteCachedChatMediaForMessage, getCachedChatMedia, pinCachedChatMedia, storeLocalChatMedia, unpinCachedChatMedia } from '@/lib/chatMediaCache';
 import { claimChatAudioPlayback, createChatAudioPlaybackOwner, isChatAudioPlaybackOwner, releaseChatAudioPlayback, stopAllChatAudioPlayback, stopChatAudioPlaybackForMessage } from '@/lib/chatAudioPlayback';
-import { mergeChatMessageMedia } from '@/lib/chatMessageMedia';
+import { chatImageResize, chatUploadError, mergeChatMessageMedia } from '@/lib/chatMessageMedia';
 import { chatImageLayout } from '@/lib/chatImageLayout';
 import { waveformPeaks } from '@/lib/chatWaveform';
 import { translateChatText } from '@/lib/chatDisplay';
@@ -127,7 +128,7 @@ const UNSEND_WINDOW_MIN = 15;
 const VOICE_WAVE_BAR_COUNT = 64;
 const VOICE_MESSAGE_WAVE_BAR_COUNT = 32;
 const MAX_VOICE_RECORDING_SECONDS = 60;
-const MAX_CHAT_IMAGE_BYTES = 10 * 1024 * 1024;
+const MAX_CHAT_IMAGE_BYTES = 15 * 1024 * 1024;
 type ListItem =
     | { kind: 'date'; id: string; label: string }
     | { kind: 'message'; id: string; message: ChatMessage };
@@ -154,13 +155,15 @@ type PendingMediaSend = {
 async function prepareChatImageUpload(attachment: PendingImageAttachment) {
     const sourceInfo = await FileSystem.getInfoAsync(attachment.uri).catch(() => null);
     const sourceSize = attachment.size || (sourceInfo?.exists ? sourceInfo.size : 0) || 0;
-    if (attachment.type === 'image/webp' && (!attachment.width || attachment.width <= 1200)) {
+    if (sourceSize > MAX_CHAT_IMAGE_BYTES) throw new Error('image_too_large');
+    const resize = chatImageResize(attachment.width, attachment.height);
+    if (attachment.type === 'image/webp' && !resize && sourceSize > 0 && sourceSize <= 2 * 1024 * 1024) {
         return { uri: attachment.uri, name: attachment.name, type: attachment.type, size: sourceSize, temporaryUri: null };
     }
 
     const resized = await ImageManipulator.manipulateAsync(
         attachment.uri,
-        attachment.width && attachment.width > 1200 ? [{ resize: { width: 1200 } }] : [],
+        resize ? [{ resize }] : [],
         { compress: 0.8, format: ImageManipulator.SaveFormat.WEBP },
     );
     const outputInfo = await FileSystem.getInfoAsync(resized.uri);
@@ -222,7 +225,15 @@ function sendFailureText(reason?: string) {
         case 'upload_timeout':
             return t('chat:upload_timeout', 'Upload timed out. Check your connection and retry.');
         case 'image_too_large':
-            return t('chat:image_too_large', 'Choose an image smaller than 10 MB.');
+            return t('max_15mb_each', 'Image must not exceed 15 MB.');
+        case 'photo_upload_too_large':
+            return t('chat:photo_upload_too_large', 'This photo is too large to upload. Choose a smaller photo.');
+        case 'voice_upload_too_large':
+            return t('chat:voice_upload_too_large', 'This voice message is too large to upload. Record a shorter one.');
+        case 'image_processing_busy':
+            return t('chat:image_processing_busy', 'Uploads are busy. Try again in a few seconds.');
+        case 'photo_prepare_failed':
+            return t('chat:photo_prepare_failed', 'Could not prepare this photo. Try a different JPEG, PNG, WebP, AVIF or HEIC/HEIF image.');
         case 'voice_too_long':
             return t('chat:voice_too_long', 'Voice note is too long. Record a shorter one.');
         case 'invalid_media':
@@ -1679,6 +1690,10 @@ export default function ConversationScreen() {
         reconcileMembershipEligibility(res);
         reconcilePhotoEligibility(res);
         const failureReason = sendFailureReason(res);
+        if (type === 'image' && clientMessageId && failureReason === 'invalid_media') {
+            const job = mediaSendJobsRef.current.get(clientMessageId);
+            if (job) job.uploadedMedia = undefined;
+        }
         setItems((current) => current.map((item) => item.tempId === clientMessageId
             ? { ...item, pending: false, failed: true, failureReason }
             : item));
@@ -1700,7 +1715,10 @@ export default function ConversationScreen() {
                 const formData = new FormData();
                 if (job.type === 'image') {
                     const prepareStartedAt = Date.now();
-                    const prepared = await prepareChatImageUpload(job.attachment);
+                    const prepared = await prepareChatImageUpload(job.attachment).catch((error) => {
+                        if (error instanceof Error && error.message === 'image_too_large') throw error;
+                        throw new Error('photo_prepare_failed');
+                    });
                     temporaryUri = prepared.temporaryUri;
                     localUri = prepared.uri;
                     if (!media) {
@@ -1730,7 +1748,7 @@ export default function ConversationScreen() {
                     if (!uploadRes.success || !uploadRes.media) {
                         reconcileMembershipEligibility(uploadRes);
                         reconcilePhotoEligibility(uploadRes);
-                        const failureReason = sendFailureReason(uploadRes);
+                        const failureReason = chatUploadError(uploadRes, job.type) || sendFailureReason(uploadRes);
                         setItems((current) => current.map((item) => item.tempId === job.clientMessageId
                             ? { ...item, pending: false, failed: true, failureReason } : item));
                         toast.show(sendFailureText(failureReason), 'error', 3500);
@@ -1763,7 +1781,8 @@ export default function ConversationScreen() {
         } catch (error) {
             console.warn('[chat-media] send-failed', { type: job.type, error });
             const rawReason = error instanceof Error ? error.message : String(error || '');
-            const failureReason = rawReason === 'image_too_large' ? rawReason : 'server_error_default';
+            const failureReason = ['image_too_large', 'photo_prepare_failed'].includes(rawReason)
+                ? rawReason : 'server_error_default';
             toast.show(sendFailureText(failureReason), 'error', 3500);
             setItems((current) => current.map((item) => item.tempId === job.clientMessageId
                 ? { ...item, pending: false, failed: true, failureReason } : item));
@@ -1842,9 +1861,15 @@ export default function ConversationScreen() {
         return true;
     };
 
-    const stageImageAsset = (asset: ImagePicker.ImagePickerAsset) => {
-        if (asset.fileSize && asset.fileSize > MAX_CHAT_IMAGE_BYTES) {
-            toast.show(t('chat:image_too_large', 'Choose an image smaller than 10 MB.'), 'error');
+    const stageImageAsset = async (asset: ImagePicker.ImagePickerAsset) => {
+        if (!(await isAllowedPickedPhoto(asset))) {
+            toast.show(t('img_validation_failed', 'Choose a JPEG, PNG, WebP, AVIF, HEIC or HEIF image.'), 'error');
+            return;
+        }
+        const info = asset.fileSize ? null : await FileSystem.getInfoAsync(asset.uri).catch(() => null);
+        const size = asset.fileSize || (info?.exists ? info.size : undefined);
+        if (size && size > MAX_CHAT_IMAGE_BYTES) {
+            toast.show(t('max_15mb_each', 'Image must not exceed 15 MB.'), 'error');
             return;
         }
         const attachment = {
@@ -1854,7 +1879,7 @@ export default function ConversationScreen() {
             clientMessageId: newMediaMessageId(),
             width: asset.width,
             height: asset.height,
-            size: asset.fileSize,
+            size,
         };
         originalImageAttachmentRef.current = attachment;
         setImageAttachment(attachment);
@@ -1872,12 +1897,14 @@ export default function ConversationScreen() {
         try {
             const result = await ImagePicker.launchImageLibraryAsync({
                 mediaTypes: ['images'],
-                quality: 0.9,
+                // Preserve the original until the GIF/TIFF check runs.
+                quality: 1,
+                preferredAssetRepresentationMode: ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Current,
                 allowsEditing: false,
                 exif: false,
             });
             if (result.canceled || !result.assets[0]) return;
-            stageImageAsset(result.assets[0]);
+            await stageImageAsset(result.assets[0]);
         } catch {
             toast.show(t('chat:attachment_failed', 'Could not open photos. Please try again.'), 'error');
         }
@@ -1902,7 +1929,7 @@ export default function ConversationScreen() {
                 exif: false,
             });
             if (result.canceled || !result.assets[0]) return;
-            stageImageAsset(result.assets[0]);
+            await stageImageAsset(result.assets[0]);
         } catch {
             toast.show(t('chat:camera_failed', 'Could not open camera. Please try again.'), 'error');
         }
@@ -3515,6 +3542,10 @@ function MessageBubbleComponent({
     // Scale the iOS circle with its emoji so accessibility text cannot outgrow it.
     const reactionBadgeSize = Math.ceil(scale(24) * fontScale);
     const content = messageText(message);
+    const uploadHint = message.failed && (message.type === 'image' || message.type === 'voice') &&
+        ['image_too_large', 'photo_upload_too_large', 'voice_upload_too_large', 'photo_prepare_failed', 'image_processing_busy'].includes(message.failureReason ?? '')
+        ? sendFailureText(message.failureReason)
+        : null;
 
     const media = message.media as MessageMedia | null | undefined;
     const [observedImageSize, setObservedImageSize] = useState<{ messageId: string; width: number; height: number } | null>(null);
@@ -3666,7 +3697,8 @@ function MessageBubbleComponent({
                         delayLongPress={280}
                         onPress={message.failed ? () => onRetry(message) : undefined}
                         accessibilityRole={message.failed ? 'button' : undefined}
-                        accessibilityLabel={message.failed ? translateChatText('tap_to_retry', 'Tap to retry') : undefined}
+                        accessibilityLabel={message.failed ? uploadHint ?? translateChatText('tap_to_retry', 'Tap to retry') : undefined}
+                        accessibilityHint={uploadHint ? translateChatText('tap_to_retry', 'Tap to retry') : undefined}
                     >
                         {showTail && !imageOnlyTail && (
                             <SolidBubbleTail mine={mine} color={mine ? colors.bubbleMine : colors.surface}
@@ -3847,11 +3879,12 @@ function MessageBubbleComponent({
                     <Pressable
                         onPress={() => onRetry(message)}
                         accessibilityRole="button"
-                        accessibilityLabel={translateChatText('tap_to_retry', 'Tap to retry')}
+                        accessibilityLabel={uploadHint ?? translateChatText('tap_to_retry', 'Tap to retry')}
+                        accessibilityHint={uploadHint ? translateChatText('tap_to_retry', 'Tap to retry') : undefined}
                         style={[styles.messageRetryHint, mine ? styles.messageRetryHintMine : styles.messageRetryHintTheirs]}
                     >
                         <Text variant="caption" className="font-body-bold" style={{ color: colors.danger }}>
-                            {translateChatText('tap_to_retry', 'Tap to retry')}
+                            {uploadHint ?? translateChatText('tap_to_retry', 'Tap to retry')}
                         </Text>
                     </Pressable>
                 )}
@@ -3924,11 +3957,16 @@ function CachedImageMessageComponent({
     const palette = useColors();
     const [displayUri, setDisplayUri] = useState(media.localUri || media.thumbnail || media.url || '');
     const [cachedUri, setCachedUri] = useState<string | null>(media.localUri || null);
+    const [renewed, setRenewed] = useState<MessageMedia | null>(null);
+    const refreshAttempt = useRef<symbol | null>(null);
 
     useEffect(() => {
+        refreshAttempt.current = null;
+        setRenewed(null);
         setDisplayUri(media.localUri || media.thumbnail || media.url || '');
         setCachedUri(media.localUri || null);
-    }, [media.localUri, media.thumbnail, media.url]);
+        return () => { refreshAttempt.current = null; };
+    }, [message.id, media.localUri, media.thumbnail, media.url]);
 
     useEffect(() => {
         if (message.pending || message.failed || media.localUri) return;
@@ -3951,18 +3989,29 @@ function CachedImageMessageComponent({
         };
     }, [media, message.conversationId, message.id, message.pending, message.failed, userId]);
 
+    const retryThumbnail = async () => {
+        if (cachedUri || message.pending || message.failed || message.unsent || media.viewOnce ||
+            !media.key || !message.id || refreshAttempt.current) return;
+        const request = Symbol();
+        refreshAttempt.current = request;
+        const fresh = await chatService.refreshImage(message.id, media.key).catch(() => null);
+        if (fresh && refreshAttempt.current === request) setRenewed(fresh);
+    };
+
     const open = () => onOpenImage({
         userId,
         conversationId: message.conversationId,
         messageId: message.id,
-        media,
-        initialUri: cachedUri || displayUri,
+        media: renewed || media,
+        initialUri: cachedUri || renewed?.thumbnail || displayUri,
     });
 
     return (
         <Pressable onPress={open} onLongPress={onLongPress} delayLongPress={280} style={[styles.mediaWrap, { width: frameWidth, height: frameHeight }]} accessibilityRole="button" accessibilityLabel={translateChatText('tap_to_open', 'Tap to open')}>
             <Image
-                source={{ uri: displayUri }}
+                source={{ uri: cachedUri || renewed?.thumbnail || displayUri }}
+                onError={retryThumbnail}
+                cachePolicy="memory"
                 style={styles.mediaImage}
                 contentFit={crop ? 'cover' : 'contain'}
                 blurRadius={cachedUri || message.pending ? 0 : 8}
